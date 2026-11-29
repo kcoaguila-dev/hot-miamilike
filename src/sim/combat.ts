@@ -43,7 +43,7 @@ export function killEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean;
     state.floorWeapons.push({ id: state.nextId++, x: e.x + 10, y: e.y + 6, weapon: { ...e.weapon } });
   }
   if (state.enemies.every((en) => en.state === "dead")) {
-    state.phase = state.floorIndex + 1 >= FLOORS.length ? "contractClear" : "floorClear";
+    state.phase = !state.endless && state.floorIndex + 1 >= FLOORS.length ? "contractClear" : "floorClear";
     state.events.push({ type: "floorClear", floor: state.floorIndex });
   }
 }

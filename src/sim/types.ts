@@ -154,6 +154,8 @@ export interface ComboState {
 export interface GameState {
   tick: number;
   floorIndex: number;
+  /** Endless Remix run: floors never end the contract (Phase 5). */
+  endless: boolean;
   phase: Phase;
   mask: MaskId;
   paletteId: PaletteId;

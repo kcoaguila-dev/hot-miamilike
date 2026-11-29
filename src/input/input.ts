@@ -29,6 +29,7 @@ export class Input {
   private p2InteractLatch = false;
   private p2DashLatch = false;
   restartPressed = false;
+  runRestartPressed = false; // Enter: full-run restart (Endless death screen)
   pausePressed = false;
   confirmPressed = false;
 
@@ -40,6 +41,7 @@ export class Input {
       if (e.code === this.binds.dash) { this.dashLatch = true; if (e.code === "Space") e.preventDefault(); }
       if (e.code === this.binds.restart) this.restartPressed = true;
       if (e.code === "KeyJ") this.joinPressed = true;
+      if (e.code === "Enter") this.runRestartPressed = true;
       if (e.code === "Period") this.p2DashLatch = true;
       if (e.code === "Slash") this.p2ThrowLatch = true;
       if (e.code === "KeyM") this.p2InteractLatch = true;
@@ -161,6 +163,7 @@ export class Input {
 
   consumeJoin(): boolean { const r = this.joinPressed; this.joinPressed = false; return r; }
   consumeRestart(): boolean { const r = this.restartPressed; this.restartPressed = false; return r; }
+  consumeRunRestart(): boolean { const r = this.runRestartPressed; this.runRestartPressed = false; return r; }
   consumePause(): boolean { const r = this.pausePressed; this.pausePressed = false; return r; }
   consumeConfirm(): boolean { const r = this.confirmPressed; this.confirmPressed = false; return r; }
 }

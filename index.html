@@ -86,6 +86,8 @@
   <div style="font-size:14px;color:#b8b0c8">Choose your mask — it rewrites the rules of the contract.</div>
   <div class="masks" id="masks"></div>
   <button class="big" id="start">START CONTRACT</button>
+  <button class="big" id="endless-start" style="background:#241a30;border-color:#6e2438;margin-left:10px">ENDLESS REMIX</button>
+  <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="display:block;margin:12px auto 0;width:280px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:7px 10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
   <div class="controls">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>
     <b>2P LOCAL CO-OP</b> — press <b>J</b> or any gamepad button to drop in. P2: <b>Arrows</b> + <b>,</b> fire · <b>.</b> dash · <b>/</b> throw · <b>M</b> interact · <b>N</b> focus, or a gamepad (twin-stick, RT fire). Downed partners bleed out in 10s — stand close to revive.<br/>
@@ -124,6 +126,8 @@
 <div id="dead" class="overlay hidden" style="background:rgba(30,4,10,.72)">
   <p class="dead">FLATLINED</p>
   <div class="controls" id="dead-hint"><b>R</b> — restart the floor. The track keeps playing.</div>
+  <div class="controls" id="dead-hint-run" style="display:none"><b>ENTER</b> — restart the whole Endless run.</div>
+  <div id="replay-out" style="max-width:720px;max-height:90px;overflow:auto;word-break:break-all;font-size:10px;line-height:1.5;color:#8fd0ff;background:rgba(10,6,14,.6);padding:8px 10px;margin-top:10px;user-select:all"></div>
 </div>
 
 <div id="clear" class="overlay hidden">

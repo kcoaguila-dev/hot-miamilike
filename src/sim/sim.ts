@@ -13,7 +13,7 @@ import { held } from "./combat.js";
 import { hurtPlayer, isStanding, makePlayer, stepDowned, stepPlayer } from "./player.js";
 import { stepEnemies } from "./ai.js";
 import { stepProjectiles, stepThrown } from "./combat.js";
-import type { GameState, InputFrame, MaskId, Snapshot } from "./types.js";
+import type { FloorDef, GameState, InputFrame, MaskId, Snapshot } from "./types.js";
 import { EMPTY_INPUT } from "./types.js";
 
 // Public surface: the canonical names are createFloorState/stepSim; the
@@ -28,12 +28,20 @@ export { gradeFor } from "./combat.js";
 export type { Door, Wall } from "./types.js";
 
 export function createFloorState(mask: MaskId, seed = 1987, floorIndex = 0, carryScore = 0, deaths = 0): GameState {
-  const def = FLOORS[floorIndex]!;
+  return createFloorStateFromDef(mask, seed, FLOORS[floorIndex]!, floorIndex, carryScore, deaths, false);
+}
+
+/** Build a floor from any FloorDef (Endless Remix generates its own). */
+export function createFloorStateFromDef(
+  mask: MaskId, seed: number, def: FloorDef, floorIndex: number,
+  carryScore = 0, deaths = 0, endless = false,
+): GameState {
   const rng = createRng(seed + floorIndex * 7919);
   const p1 = makePlayer(1, mask, def.playerStart.x, def.playerStart.y);
   const state: GameState = {
     tick: 0,
     floorIndex,
+    endless,
     phase: "playing",
     mask,
     paletteId: def.paletteId,

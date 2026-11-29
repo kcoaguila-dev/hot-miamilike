@@ -33,7 +33,9 @@ export class Hud {
 
   update(state: GameState, ctx: { started: boolean; paused: boolean; interactCode: string }): void {
     const left = state.enemies.filter((e) => e.state !== "dead").length;
-    this.floor.textContent = `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
+    this.floor.textContent = state.endless
+      ? `ENDLESS ${state.floorIndex + 1} — ${state.mask.toUpperCase()}`
+      : `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
     this.left.textContent = `${left} HOSTILE${left === 1 ? "" : "S"}`;
     this.score.textContent = String(state.combo.score);
     this.mult.textContent = `×${state.combo.mult} CHAIN ${state.combo.chain}`;

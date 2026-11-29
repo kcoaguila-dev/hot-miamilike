@@ -5,7 +5,9 @@ import { AudioEngine } from "./audio/audio.js";
 import { Input } from "./input/input.js";
 import { GamepadP2 } from "./input/gamepad.js";
 import { Renderer } from "./render/renderer.js";
-import { addPlayer, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
+import { addPlayer, createFloorStateFromDef, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
+import { generateEndlessFloor } from "./sim/endless.js";
+import { encodeReplay, quantizeFrame, type ReplayRecord } from "./sim/replay.js";
 import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
 import { Hud } from "./ui/hud.js";
@@ -34,6 +36,7 @@ function tryJoin(): void {
   const p2 = addPlayer(state, next);
   if (p2) {
     input.coopMode = true;
+    recExact = false; // replay strings are exact for solo floors only
     showBanner(`P2 JOINED — ${MASKS[p2.mask].name.toUpperCase()}`);
   }
 }
@@ -41,6 +44,13 @@ function tryJoin(): void {
 let mask: MaskId = "viper";
 let state: GameState = createGame(mask);
 let floorSnap: Snapshot = takeSnapshot(state);
+/** Endless Remix run context (null during a contract run). */
+let endlessRun: { seed: number } | null = null;
+/** Per-floor replay recording. Exact (hash-reproducible) only while no
+ *  P2 joined mid-floor and the floor ran under the recording cap. */
+let rec: ReplayRecord | null = null;
+let recExact = true;
+const REC_CAP = 3600; // 60 seconds of ticks per floor
 let started = false;
 let paused = false;
 let hitstop = 0;
@@ -181,6 +191,7 @@ function listenForBind(action: BindAction, btn: HTMLButtonElement): void {
 
 function startFloor(floorIndex: number, carryScore: number, deaths: number): void {
   state = createGame(mask, 1987, floorIndex, carryScore, deaths);
+  beginRecording();
   floorSnap = takeSnapshot(state);
   renderer.resetFloor();
   $("hud").classList.remove("hidden");
@@ -196,6 +207,7 @@ function showBanner(text: string): void {
 }
 
 $("start").onclick = () => {
+  endlessRun = null;
   audio.init();
   wireTitleSettings();
   wirePauseSettings();
@@ -205,16 +217,80 @@ $("start").onclick = () => {
   $("title").classList.add("hidden");
   startFloor(0, 0, 0);
 };
+$("endless-start").onclick = () => {
+  audio.init();
+  wireTitleSettings();
+  wirePauseSettings();
+  applySettings();
+  audio.startMusic();
+  const raw = ($("endless-seed") as HTMLInputElement).value.trim();
+  const seed = raw === "" ? Math.floor(Math.random() * 900000) + 1000 : (Number.parseInt(raw, 10) >>> 0);
+  startEndless(Number.isFinite(seed) ? seed : 1987);
+};
 $("resume").onclick = () => { paused = false; $("pause").classList.add("hidden"); };
 $("next").onclick = () => advance();
 
 function advance(): void {
-  if (state.phase === "floorClear") startFloor(state.floorIndex + 1, state.combo.score, state.deaths);
+  if (state.phase === "floorClear" && endlessRun) advanceEndless();
+  else if (state.phase === "floorClear") startFloor(state.floorIndex + 1, state.combo.score, state.deaths);
   else if (state.phase === "contractClear") {
     $("clear").classList.add("hidden");
     $("title").classList.remove("hidden");
     started = false;
   }
+}
+
+function beginRecording(): void {
+  rec = {
+    v: 1,
+    seed: endlessRun ? endlessRun.seed : 1987,
+    mask,
+    floor: state.floorIndex,
+    endless: endlessRun !== null,
+    frames: [],
+  };
+  recExact = true;
+}
+
+function recordTick(f1: Parameters<typeof quantizeFrame>[0], f2: Parameters<typeof quantizeFrame>[0], coop: boolean): void {
+  if (!rec) return;
+  if (rec.frames.length >= REC_CAP) { recExact = false; return; }
+  rec.frames.push(coop
+    ? { p1: quantizeFrame(f1), p2: quantizeFrame(f2) }
+    : { p1: quantizeFrame(f1) });
+}
+
+/** The shareable replay string for the current floor, or a note why not. */
+function currentReplayText(): string {
+  if (!rec || rec.frames.length === 0) return "";
+  if (!recExact) return "REPLAY UNAVAILABLE — P2 JOINED MID-FLOOR OR RUN EXCEEDED 60S";
+  return encodeReplay(rec);
+}
+
+function startEndless(seed: number): void {
+  endlessRun = { seed };
+  const def = generateEndlessFloor(seed, 0);
+  state = createFloorStateFromDef(mask, seed, def, 0, 0, 0, true);
+  floorSnap = takeSnapshot(state);
+  beginRecording();
+  renderer.resetFloor();
+  $("hud").classList.remove("hidden");
+  $("clear").classList.add("hidden");
+  $("dead").classList.add("hidden");
+  $("title").classList.add("hidden");
+  started = true;
+  showBanner(def.name.toUpperCase());
+  updateHud();
+}
+
+function advanceEndless(): void {
+  const depth = state.floorIndex + 1;
+  const def = generateEndlessFloor(endlessRun!.seed, depth);
+  state = createFloorStateFromDef(mask, endlessRun!.seed, def, depth, state.combo.score, state.deaths, true);
+  floorSnap = takeSnapshot(state);
+  beginRecording();
+  renderer.resetFloor();
+  showBanner(def.name.toUpperCase());
 }
 
 function restartFloor(): void {
@@ -237,7 +313,15 @@ function handleEvents(): void {
       case "stun": audio.stun(); break;
       case "kill": audio.kill(); hitstop = Math.max(hitstop, 3); break;
       case "execute": audio.kill(); hitstop = Math.max(hitstop, 4); break;
-      case "playerDead": audio.death(); $("dead").classList.remove("hidden"); break;
+      case "playerDead": {
+        audio.death();
+        $("dead").classList.remove("hidden");
+        const ro = $("replay-out");
+        if (ro) ro.textContent = currentReplayText();
+        const dh = $("dead-hint-run");
+        if (dh) dh.style.display = endlessRun ? "" : "none";
+        break;
+      }
       case "playerDowned": audio.stun(); hitstop = Math.max(hitstop, 2); showBanner(`P${ev.playerId} DOWN — REACH THEM!`); break;
       case "playerRevived": audio.pickup(); showBanner(`P${ev.playerId} IS BACK UP`); break;
       case "pickup": audio.pickup(); break;
@@ -285,7 +369,8 @@ async function boot(): Promise<void> {
 
     if (started && !paused) {
       if (input.consumePause()) { paused = true; syncSettingsUi(); $("pause").classList.remove("hidden"); }
-      if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart())) restartFloor();
+      if (state.phase === "dead" && endlessRun && input.consumeRunRestart()) startEndless(endlessRun.seed);
+      else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart())) restartFloor();
       else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
       if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
 
@@ -305,7 +390,9 @@ async function boot(): Promise<void> {
             : Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
           tryJoin();
           const f2 = pad2.connected ? pad2.frame() : input.frame2();
-          step(state, input.frame(aim), f2);
+          const f1 = input.frame(aim);
+          step(state, f1, f2);
+          if (state.phase === "playing" || rec) recordTick(f1, f2, state.players.length > 1);
           handleEvents();
         }
         if (n === 5) acc = 0;
@@ -341,6 +428,8 @@ void boot();
   debug: renderer.debug,
   setDebug(patch: Partial<typeof renderer.debug>) { Object.assign(renderer.debug, patch); },
   hash() { return hashState(state); },
+  startEndless,
+  replayString() { return currentReplayText(); },
   /** Advance the sim n ticks with the current live inputs (playtesting). */
   stepTicks(n: number) {
     for (let i = 0; i < n; i++) {

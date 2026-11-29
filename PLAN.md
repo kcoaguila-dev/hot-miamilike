@@ -17,15 +17,23 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
 - [x] **Phase 3 — Rooms, masks & loop.** 3 handcrafted floors (Lobby → Velvet
   Club → Penthouse Vault), 4 masks, combo/style scoring with C–S+ grades,
   instant R restart without music reset, floor-clear summaries.
-- [~] **Phase 4 — Juice, art & polish.** Done in code: WP-12 layer
+- [x] **Phase 4 — Juice, art & polish.** (UX/accessibility completed
+  2026-11-29: src/ui/ module — persisted settings with swap-on-conflict
+  P1 key rebinding, pause/settings overlay in .vt-* Redline Noir styles,
+  HUD extracted to src/ui/hud.ts; renderer hardening — DecalStore +
+  resetFloor, pure 2P camera math, __GAME_DEBUG__ overlay toggles +
+  stepTicks. Remaining Phase 4 item is art only: PixelLab sprite
+  generation, which needs a token / go-ahead.) Done in code: WP-12 layer
   desaturation filters (L1/L2 filtered, L3 full chroma), WP-09 paletteId
   per floor (steel/indigo/alabaster), WP-07 stunned-vs-dead contrast rule
   (dark corpse under crimson decal; white/amber rim + stars on stunned),
   WP-13 silhouette-first greybox archetypes + PixelLab prompt pack
   (docs/pixellab-silhouette-prompts.md). Still open: actual PixelLab sprite
-  generation (needs a token / go-ahead), richer hitstop tuning, full
-  accessibility/rebinding menu, gamepad support, Endless Remix mode,
-  browser playtest verification. DONE 2026-11-29 via a cloud-browser agent
+  generation (needs a token / go-ahead), richer hitstop tuning.
+  Accessibility/rebinding menu: DONE (see above). Gamepad support: DONE
+  for P2 (twin-stick drop-in, live-verified on Pages 2026-11-29); P1
+  gamepad still not wired. Endless Remix mode: DONE as Phase 5 below.
+  Browser playtest verification. DONE 2026-11-29 via a cloud-browser agent
   on the single-file build (githack mirror of velvet-trigger.html): clean
   boot, title/masks/start verified, movement/dash/melee/FLATLINED+R restart
   verified live, 1 kill scored. NOT verified there: door kick (agent
@@ -49,6 +57,22 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   compensation for the playtest's melee-window finding: fists range 46→54
   and cooldown 22→19, bat range 58→64 — a timed swing should beat a charge.
 
+- [x] **Phase 5 — Endless Remix + replay strings.** (2026-11-29)
+  src/sim/endless.ts generates seeded remixes of the templates: seeded
+  room order, mirror transforms (isometry — sightlines preserved),
+  depth escalation (archetype conversions, validated cloned hostiles,
+  better weapon racks; never creates/converts a Marksman). Score and
+  deaths persist across floors; R retries the floor from its snapshot,
+  Enter on the death screen restarts the whole run. src/sim/replay.ts:
+  VT1. base64url replay strings (seed, mask, floor/endless depth,
+  quantized input frames); a recorded run replays to the exact same
+  final state hash (tests/replay.test.ts). Sightline safety net
+  (tests/sightlines.test.ts): every marksman spawn in every floor and
+  generated room — geometric LOS ≤ 1280 (viewport width; F3 penthouse
+  diagonal measures 1014px) and effective engagement ≤ SIGHT_RANGE 540
+  < 800 (viewport height). In-game recorder shows the string on the
+  death screen for solo floors; mid-floor P2 joins mark it inexact.
+
 ## Known greybox simplifications (honest list)
 
 - Enemy "lost sight" behaviour hunts the last-seen position via the flow
@@ -61,13 +85,13 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   120 s soak, no deaths) — automated playtests need flow-field pathfinding
   toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
 - Sprites are vector greybox; PixelLab pass is Phase 4.
-- Gamepad input exists for Player 2 (twin-stick); P1 gamepad not wired.
+- Gamepad input exists for Player 2 (twin-stick, live-verified); P1 gamepad not wired.
 - Phone touch controls added 2026-11-29 (Kazuo's request): landscape-first
   dual virtual sticks (left move, right aim + push-to-fire) and DASH /
   FOCUS / KICK·E / THROW / R buttons, shown only on touch devices, with a
   portrait rotate hint. Not yet verified on a real phone.
 
-## 2P local co-op (2026-11-29, Kazuo's call after the web survey)
+## 2P local co-op — COMPLETED (2026-11-29, Kazuo's call after the web survey)
 
 Hotline Miami never shipped co-op (fans modded it in, revive + per-player
 masks first); God's Trigger is the genre's co-op template. Velvet Trigger's
