@@ -139,10 +139,10 @@ function layerFilter(spec: { saturate: number; contrast: number }): ColorMatrixF
  *  bullets and telegraphs keep full contrast over them. */
 const FLOOR_ZONES: Record<number, { x: number; y: number; w: number; h: number; color: number; alpha: number }[]> = {
   0: [
-    { x: 96, y: 596, w: 520, h: 120, color: 0x2a1218, alpha: 0.5 },
-    { x: 104, y: 624, w: 232, h: 92, color: 0x180c10, alpha: 0.5 },
+    { x: 96, y: 596, w: 520, h: 120, color: 0x3d1620, alpha: 0.6 },
+    { x: 104, y: 624, w: 232, h: 92, color: 0x241016, alpha: 0.55 },
   ],
-  1: [{ x: 560, y: 118, w: 430, h: 244, color: 0x101426, alpha: 0.5 }],
+  1: [{ x: 560, y: 118, w: 430, h: 244, color: 0x141a36, alpha: 0.6 }],
   2: [
     { x: 516, y: 196, w: 248, h: 56, color: 0x1c1a14, alpha: 0.5 },
     { x: 140, y: 596, w: 400, h: 112, color: 0x16130e, alpha: 0.45 },
@@ -272,9 +272,9 @@ export class Renderer {
     const L = horiz ? w.w : w.h;
     const S = horiz ? w.h : w.w;
     const base = mixHex(pal.wall, 0x000000, 0.12);
-    const top = mixHex(pal.wall, 0xffffff, 0.16);
+    const top = mixHex(pal.wall, 0xffffff, 0.3);
     const dark = mixHex(pal.wall, 0x000000, 0.42);
-    const lite = mixHex(pal.wall, 0xffffff, 0.34);
+    const lite = mixHex(pal.wall, 0xffffff, 0.48);
     const R = (u: number, v: number, lu: number, lv: number, color: number, alpha = 1) => {
       if (horiz) g.rect(X + u, Y + v, lu, lv).fill({ color, alpha });
       else g.rect(X + v, Y + u, lv, lu).fill({ color, alpha });
