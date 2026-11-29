@@ -41,6 +41,7 @@ export class Renderer {
   private labelSig = "";
   private prevHp = new Map<number, number>();
   private flashTicks = new Map<number, number>();
+  private flashDraws: { x: number; y: number; r: number }[] = [];
   camX = 0; camY = 0;
   shake = 0;
   shakeIntensity = 1;
@@ -155,6 +156,7 @@ export class Renderer {
     // ---------- Layer 2: corpses, props, actors (desaturated) ----------
     const g2 = this.g2;
     g2.clear();
+    this.flashDraws = [];
     // WP-07: the dead drop IMMEDIATELY into low-contrast dark greyscale —
     // and they live in Layer 2, so the crimson blood decal (Layer 3) always
     // renders on top of the body, never under it.
@@ -169,8 +171,9 @@ export class Renderer {
     for (const fw of state.floorWeapons) {
       const melee = fw.weapon.kind === "bat" || fw.weapon.kind === "knife" || fw.weapon.kind === "fists";
       g2.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
-      const pulse = 13 + Math.sin(state.tick * 0.09) * 2.5;
-      this.g3.circle(ox + fw.x, oy + fw.y, pulse).stroke({ width: 2, color: 0xffd166, alpha: 0.85 });
+      // (The pulsing ring is drawn in the Layer 3 section — anything drawn
+      // into g3 before fx.clear() there is wiped. Learned the hard way:
+      // the first version drew it here and it never reached the screen.)
     }
     this.syncLabels(state, ox, oy);
     for (const t of state.thrown) g2.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xd8cfc0);
@@ -216,7 +219,7 @@ export class Renderer {
       this.prevHp.set(e.id, e.hp);
       const fl = this.flashTicks.get(e.id) ?? 0;
       if (fl > 0) {
-        this.g3.circle(ex, ey, e.r).fill({ color: 0xffffff, alpha: 0.55 });
+        this.flashDraws.push({ x: ex, y: ey, r: e.r }); // drawn in Layer 3 section
         this.flashTicks.set(e.id, fl - 1);
       }
       // Weapon silhouette: length/thickness IS the archetype tell.
@@ -263,6 +266,13 @@ export class Renderer {
       if (d.kind === "blood") fx.circle(ox + d.x, oy + d.y, d.r).fill({ color: 0xd90429, alpha: 0.6 });
       else fx.rect(ox + d.x, oy + d.y, 4, 2).fill({ color: 0xffc300, alpha: 0.9 });
     }
+    // Pickup pulse rings + enemy hit flashes (collected during Layer 2;
+    // drawn here because fx.clear() above wipes anything drawn earlier).
+    for (const fw of state.floorWeapons) {
+      const pulse = 13 + Math.sin(state.tick * 0.09) * 2.5;
+      fx.circle(ox + fw.x, oy + fw.y, pulse).stroke({ width: 2, color: 0xffd166, alpha: 0.85 });
+    }
+    for (const f of this.flashDraws) fx.circle(f.x, f.y, f.r).fill({ color: 0xffffff, alpha: 0.55 });
     // Marksman laser telegraph: thin tracking line thickening as it locks.
     for (const e of state.enemies) {
       if (e.kind === "marksman" && e.laserTicks > 0 && e.state === "alert") {

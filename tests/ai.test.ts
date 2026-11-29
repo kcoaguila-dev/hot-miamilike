@@ -1,8 +1,23 @@
 import { describe, it, expect } from "vitest";
-import { createGame, step } from "../src/sim/sim.js";
+import { createGame, step, hasLineOfSight } from "../src/sim/sim.js";
 import { EMPTY_INPUT } from "../src/sim/types.js";
 
 const dist = (x1: number, y1: number, x2: number, y2: number) => Math.hypot(x2 - x1, y2 - y1);
+
+describe("spawn safety (playtest regression)", () => {
+  it("no enemy on any floor has line of sight to the spawn point in sight range", () => {
+    for (let floor = 0; floor < 3; floor++) {
+      const s = createGame("viper", 1, floor);
+      for (const e of s.enemies) {
+        const d = dist(e.x, e.y, s.player.x, s.player.y);
+        if (d < 540) {
+          expect(hasLineOfSight(s, e.x, e.y, s.player.x, s.player.y),
+            `floor ${floor + 1}: ${e.kind} at (${e.x},${e.y}) can see spawn`).toBe(false);
+        }
+      }
+    }
+  });
+});
 
 describe("enemy AI quality: flow-field routing + last-seen hunting", () => {
   it("an alert rusher routes through both doors on the Floor 3 zig-zag instead of stalling on a partition", () => {

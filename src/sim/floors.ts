@@ -47,9 +47,11 @@ export const FLOORS: FloorDef[] = [
       { kind: "grunt", x: 1000, y: 200 },
       { kind: "shotgunner", x: 760, y: 120 },
       { kind: "rusher", x: 520, y: 90 },
-      // Difficulty pass additions: crossfire on the spawn room and a
-      // second angle on the top-left room.
-      { kind: "grunt", x: 620, y: 700 },
+      // Difficulty pass additions: crossfire on the spawn room's east half
+      // (kept >540px from spawn — the first placement at x620 had clean LOS
+      // to the spawn point and spawn-killed the player; verified by the
+      // 2026-11-29 browser playtest) and a second angle on the top-left room.
+      { kind: "grunt", x: 800, y: 700 },
       { kind: "flanker", x: 180, y: 300 },
     ],
     weapons: [
@@ -95,9 +97,10 @@ export const FLOORS: FloorDef[] = [
       { kind: "grunt", x: 620, y: 90 },
       { kind: "rusher", x: 1080, y: 300, patrol: [{ x: 1080, y: 300 }, { x: 900, y: 180 }] },
       { kind: "grunt", x: 520, y: 700 },
-      // Difficulty pass additions: guard the lower spine door, crossfire
-      // the bottom-right room, second angle in the top-middle room.
-      { kind: "shotgunner", x: 250, y: 470 },
+      // Difficulty pass additions: guard the lower spine door from the
+      // east side (the first placement shared the spawn column with LOS),
+      // crossfire the bottom-right room, second angle in the top-middle room.
+      { kind: "shotgunner", x: 600, y: 560 },
       { kind: "grunt", x: 1100, y: 470 },
       { kind: "flanker", x: 560, y: 300 },
     ],
