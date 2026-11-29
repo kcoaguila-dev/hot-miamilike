@@ -47,6 +47,10 @@ export const FLOORS: FloorDef[] = [
       { kind: "grunt", x: 1000, y: 200 },
       { kind: "shotgunner", x: 760, y: 120 },
       { kind: "rusher", x: 520, y: 90 },
+      // Difficulty pass additions: crossfire on the spawn room and a
+      // second angle on the top-left room.
+      { kind: "grunt", x: 620, y: 700 },
+      { kind: "flanker", x: 180, y: 300 },
     ],
     weapons: [
       { kind: "bat", x: 210, y: 700 },
@@ -91,6 +95,11 @@ export const FLOORS: FloorDef[] = [
       { kind: "grunt", x: 620, y: 90 },
       { kind: "rusher", x: 1080, y: 300, patrol: [{ x: 1080, y: 300 }, { x: 900, y: 180 }] },
       { kind: "grunt", x: 520, y: 700 },
+      // Difficulty pass additions: guard the lower spine door, crossfire
+      // the bottom-right room, second angle in the top-middle room.
+      { kind: "shotgunner", x: 250, y: 470 },
+      { kind: "grunt", x: 1100, y: 470 },
+      { kind: "flanker", x: 560, y: 300 },
     ],
     weapons: [
       { kind: "knife", x: 180, y: 180 },
@@ -138,6 +147,11 @@ export const FLOORS: FloorDef[] = [
       { kind: "bruiser", x: 640, y: 150 },
       { kind: "shotgunner", x: 880, y: 450 },
       { kind: "grunt", x: 380, y: 450, patrol: [{ x: 380, y: 450 }, { x: 860, y: 580 }] },
+      // Difficulty pass additions: crossfire the bottom band, cover the
+      // first door's exit from the west, second angle on the top band.
+      { kind: "grunt", x: 1100, y: 700 },
+      { kind: "shotgunner", x: 180, y: 470 },
+      { kind: "flanker", x: 900, y: 160 },
     ],
     weapons: [
       { kind: "bat", x: 560, y: 720 },

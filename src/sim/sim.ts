@@ -18,13 +18,13 @@ const DASH_SPEED = 920;
 const LASER_TELEGRAPH = 21; // 0.35s — the anti-HM2 fairness rule
 
 const ENEMY_SPEED: Record<EnemyKind, number> = {
-  rusher: 235, grunt: 130, shotgunner: 120, marksman: 90, flanker: 205, bruiser: 105,
+  rusher: 250, grunt: 140, shotgunner: 120, marksman: 90, flanker: 220, bruiser: 105,
 };
 const ENEMY_HP: Record<EnemyKind, number> = {
   rusher: 1, grunt: 1, shotgunner: 1, marksman: 1, flanker: 1, bruiser: 3,
 };
 const REACTION: Record<EnemyKind, number> = {
-  rusher: 10, grunt: 17, shotgunner: 15, marksman: 12, flanker: 12, bruiser: 18,
+  rusher: 7, grunt: 11, shotgunner: 11, marksman: 10, flanker: 9, bruiser: 13,
 };
 
 export const MASKS: Record<MaskId, { name: string; desc: string }> = {
@@ -62,7 +62,7 @@ export function createGame(mask: MaskId, seed = 1987, floorIndex = 0, carryScore
       swingTicks: 0, fireCooldown: 0,
       dashTicks: 0, dashCooldown: 0, dashDirX: 1, dashDirY: 0,
       iframes: 0,
-      focusMeter: focusMax * 0.5, focusMax,
+      focusMeter: focusMax * 0.3, focusMax,
       dead: false,
       campAnchorX: def.playerStart.x, campAnchorY: def.playerStart.y, campTicks: 0,
       killsThisFloor: 0,
@@ -304,7 +304,7 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
     p.dashDirX = dx / len; p.dashDirY = dy / len;
     p.dashTicks = DASH_TICKS;
     p.iframes = Math.max(p.iframes, DASH_TICKS);
-    p.dashCooldown = state.mask === "chronos" ? 48 : 72;
+    p.dashCooldown = state.mask === "chronos" ? 60 : 84;
     state.events.push({ type: "dash", x: p.x, y: p.y });
     emitNoise(state, p.x, p.y, state.mask === "ghost" ? 40 : 90);
   }
@@ -400,12 +400,16 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
 
 function handleInteract(state: GameState): void {
   const p = state.player;
-  // 1) Door kick: a closed door within reach in the aim direction.
+  // 1) Door kick: a closed door whose slab is within reach. Distance is
+  // measured to the door rectangle (closest point), not its centre, so
+  // standing against the wall anywhere along the door triggers the kick.
   for (const d of state.doors) {
     if (d.open) continue;
     const cx = d.x + d.w / 2;
     const cy = d.y + d.h / 2;
-    if (dist(p.x, p.y, cx, cy) < 64) {
+    const nearX = Math.max(d.x, Math.min(p.x, d.x + d.w));
+    const nearY = Math.max(d.y, Math.min(p.y, d.y + d.h));
+    if (dist(p.x, p.y, nearX, nearY) < 56) {
       d.open = true;
       state.events.push({ type: "doorKick", x: cx, y: cy });
       emitNoise(state, p.x, p.y, 170);
@@ -533,12 +537,12 @@ function stepEnemies(state: GameState, scale: number): void {
       case "grunt": {
         if (d > 250) moveToward(state, e, p.x, p.y, ENEMY_SPEED.grunt * scale, boxes);
         else if (d < 150) moveToward(state, e, e.x - (p.x - e.x), e.y - (p.y - e.y), ENEMY_SPEED.grunt * 0.7 * scale, boxes);
-        if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 34);
+        if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 24);
         break;
       }
       case "shotgunner": {
         if (d > 175) moveToward(state, e, p.x, p.y, ENEMY_SPEED.shotgunner * scale, boxes);
-        if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 58);
+        if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 46);
         break;
       }
       case "marksman": {
@@ -572,7 +576,7 @@ function stepEnemies(state: GameState, scale: number): void {
         const sideX = camping ? p.x : p.x + Math.cos(e.aim + Math.PI / 2) * 120;
         const sideY = camping ? p.y : p.y + Math.sin(e.aim + Math.PI / 2) * 120;
         moveToward(state, e, sideX, sideY, speed, boxes);
-        if (sees && d < 300 && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 40);
+        if (sees && d < 300 && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 30);
         break;
       }
       case "bruiser": {
@@ -581,7 +585,7 @@ function stepEnemies(state: GameState, scale: number): void {
           // Disarmed bruiser charges for melee.
           moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * 1.5 * scale, boxes);
           if (d < e.r + p.r + 4) hurtPlayer(state);
-        } else if (sees && e.fireCooldown <= 0) enemyShoot(state, e, 64);
+        } else if (sees && e.fireCooldown <= 0) enemyShoot(state, e, 52);
         break;
       }
     }

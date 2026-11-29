@@ -33,7 +33,21 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   findings worth a human check: the F1 Rusher kills on contact before fists
   connect in most approaches (tiny melee window), weapon pickups (tan
   circles) are not discoverable as pickups, and a stray cyan glyph clips at
-  the right playfield edge in several shots.
+  the right playfield edge in several shots. Follow-up same day: door kick
+  VERIFIED in sim (5 regression tests, tests/doorkick.test.ts) — the agent
+  was likely out of reach or its press missed; reach was still improved
+  from door-centre <64px to door-rect <56px so hugging the wall anywhere
+  along the slab kicks. The cyan glyph is the aim reticle (cyan ring at the
+  agent's parked cursor) — not a bug. DIFFICULTY PASS shipped same day per
+  Kazuo's "hard like Hotline Miami": floors 5/8/10 → 7/11/13 hostiles with
+  crossfire placements; reaction ticks down (grunt 17→11 etc.); fire
+  cooldowns down (grunt 34→24, shotgunner 58→46, flanker 40→30, bruiser
+  64→52); bullet speeds up (pistol 780→900, smg 800→920, shotgun 720→820);
+  rusher 235→250 and flanker 205→220 speed; Focus starts at 30% of max
+  (was 50%); dash cooldown 72→84 (Chronos 60). Fairness kept: Marksman
+  0.35s telegraph untouched, no off-screen threats added. Player-side
+  compensation for the playtest's melee-window finding: fists range 46→54
+  and cooldown 22→19, bat range 58→64 — a timed swing should beat a charge.
 
 ## Known greybox simplifications (honest list)
 
