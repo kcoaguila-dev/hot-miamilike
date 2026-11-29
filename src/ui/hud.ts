@@ -1,0 +1,96 @@
+// Velvet Trigger — HUD module: all in-game DOM readouts (floor/score/
+// weapon/focus, P2 status, and the context prompt). Pure reads of sim
+// state; the sim stays the only decider. Styling for HUD elements added
+// by the settings system lives in styles.css (.vt-*).
+import { isStanding, REVIVE_RANGE } from "../sim/sim.js";
+import type { GameState } from "../sim/types.js";
+import { codeLabel } from "./settings.js";
+
+type El = HTMLElement;
+
+export class Hud {
+  private floor: El;
+  private left: El;
+  private score: El;
+  private mult: El;
+  private combo: El;
+  private weapon: El;
+  private focus: El;
+  private p2: El;
+  private prompt: El;
+
+  constructor(get: (id: string) => El) {
+    this.floor = get("hud-floor");
+    this.left = get("hud-left");
+    this.score = get("hud-score");
+    this.mult = get("hud-mult");
+    this.combo = get("hud-combo");
+    this.weapon = get("hud-weapon");
+    this.focus = get("hud-focus");
+    this.p2 = get("hud-p2");
+    this.prompt = get("prompt");
+  }
+
+  update(state: GameState, ctx: { started: boolean; paused: boolean; interactCode: string }): void {
+    const left = state.enemies.filter((e) => e.state !== "dead").length;
+    this.floor.textContent = `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
+    this.left.textContent = `${left} HOSTILE${left === 1 ? "" : "S"}`;
+    this.score.textContent = String(state.combo.score);
+    this.mult.textContent = `×${state.combo.mult} CHAIN ${state.combo.chain}`;
+    this.combo.style.width = `${(state.combo.timerTicks / 210) * 100}%`;
+    const w = state.player.weapon;
+    this.weapon.textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
+    this.focus.style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
+    const p2 = state.players[1];
+    if (p2) {
+      this.p2.classList.remove("hidden");
+      this.p2.textContent = p2.gone
+        ? `P2 ${p2.mask.toUpperCase()} — OUT FOR THIS FLOOR`
+        : p2.downed
+          ? `P2 ${p2.mask.toUpperCase()} — DOWN! ${(p2.downedTicks / 60).toFixed(0)}s`
+          : `P2 ${p2.mask.toUpperCase()} · ${p2.weapon.kind === "fists" ? "FISTS" : `${p2.weapon.kind.toUpperCase()} ${p2.weapon.ammo < 0 ? "∞" : p2.weapon.ammo}`}`;
+    } else this.p2.classList.add("hidden");
+    this.updatePrompt(state, ctx);
+  }
+
+  /** Context prompt mirroring the sim's interact priority (door kick >
+   *  execute > pickup), with the co-op rescue outranking everything. */
+  private updatePrompt(state: GameState, ctx: { started: boolean; paused: boolean; interactCode: string }): void {
+    const el = this.prompt;
+    if (!ctx.started || ctx.paused || state.phase !== "playing" || state.player.dead) {
+      el.classList.add("hidden");
+      return;
+    }
+    const p = state.player;
+    const key = document.body.classList.contains("touch") ? "[KICK·E]" : `[${codeLabel(ctx.interactCode)}]`;
+    let text: string | null = null;
+    for (const d of state.doors) {
+      if (d.open) continue;
+      const nx = Math.max(d.x, Math.min(p.x, d.x + d.w));
+      const ny = Math.max(d.y, Math.min(p.y, d.y + d.h));
+      if (Math.hypot(p.x - nx, p.y - ny) < 56) { text = `${key} KICK DOOR`; break; }
+    }
+    if (!text) {
+      for (const e of state.enemies) {
+        if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key} EXECUTE`; break; }
+      }
+    }
+    // Co-op rescue outranks everything: a downed partner is the loudest fact.
+    for (const pl of state.players) {
+      if (!pl.downed) continue;
+      const partner = state.players.find((o) => o.id !== pl.id);
+      if (partner && isStanding(partner)) {
+        text = Math.hypot(partner.x - pl.x, partner.y - pl.y) < REVIVE_RANGE
+          ? `REVIVING P${pl.id}… HOLD POSITION`
+          : `P${pl.id} IS DOWN — ${(pl.downedTicks / 60).toFixed(0)}s TO REACH THEM`;
+      }
+    }
+    if (!text) {
+      for (const fw of state.floorWeapons) {
+        if (Math.hypot(p.x - fw.x, p.y - fw.y) < 46) { text = `${key} TAKE ${fw.weapon.kind.toUpperCase()}`; break; }
+      }
+    }
+    if (text) { el.textContent = text; el.classList.remove("hidden"); }
+    else el.classList.add("hidden");
+  }
+}

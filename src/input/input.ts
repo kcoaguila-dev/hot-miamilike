@@ -1,8 +1,12 @@
 // Keyboard + mouse input. Edge-triggered presses are latched until the sim
 // consumes them, so a tap between frames is never lost.
 import type { InputFrame } from "../sim/types.js";
+import { DEFAULT_BINDS, type Keybinds } from "../ui/settings.js";
 
 export class Input {
+  /** P1 key bindings (src/ui/settings.ts); main keeps this in sync with
+   *  the persisted settings. P2 keys and mouse buttons are fixed. */
+  binds: Keybinds = { ...DEFAULT_BINDS };
   keys = new Set<string>();
   mouseX = 640; mouseY = 400;
   mouseDown = false;
@@ -32,9 +36,9 @@ export class Input {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      if (e.code === "KeyE") this.interactLatch = true;
-      if (e.code === "Space") { this.dashLatch = true; e.preventDefault(); }
-      if (e.code === "KeyR") this.restartPressed = true;
+      if (e.code === this.binds.interact) this.interactLatch = true;
+      if (e.code === this.binds.dash) { this.dashLatch = true; if (e.code === "Space") e.preventDefault(); }
+      if (e.code === this.binds.restart) this.restartPressed = true;
       if (e.code === "KeyJ") this.joinPressed = true;
       if (e.code === "Period") this.p2DashLatch = true;
       if (e.code === "Slash") this.p2ThrowLatch = true;
@@ -110,10 +114,10 @@ export class Input {
   /** Build the sim input for this tick. Aim is resolved in main (needs camera). */
   frame(aimAngle: number): InputFrame {
     let mx = 0; let my = 0;
-    if (this.keys.has("KeyA") || (!this.coopMode && this.keys.has("ArrowLeft"))) mx -= 1;
-    if (this.keys.has("KeyD") || (!this.coopMode && this.keys.has("ArrowRight"))) mx += 1;
-    if (this.keys.has("KeyW") || (!this.coopMode && this.keys.has("ArrowUp"))) my -= 1;
-    if (this.keys.has("KeyS") || (!this.coopMode && this.keys.has("ArrowDown"))) my += 1;
+    if (this.keys.has(this.binds.left) || (!this.coopMode && this.keys.has("ArrowLeft"))) mx -= 1;
+    if (this.keys.has(this.binds.right) || (!this.coopMode && this.keys.has("ArrowRight"))) mx += 1;
+    if (this.keys.has(this.binds.up) || (!this.coopMode && this.keys.has("ArrowUp"))) my -= 1;
+    if (this.keys.has(this.binds.down) || (!this.coopMode && this.keys.has("ArrowDown"))) my += 1;
     if (mx === 0 && my === 0 && (this.touchMove.x !== 0 || this.touchMove.y !== 0)) {
       mx = this.touchMove.x; my = this.touchMove.y;
     }
@@ -124,7 +128,7 @@ export class Input {
       throwPressed: this.throwLatch,
       interactPressed: this.interactLatch,
       dashPressed: this.dashLatch,
-      focusHeld: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.touchFocus,
+      focusHeld: this.keys.has(this.binds.focus) || this.touchFocus,
     };
     this.throwLatch = false;
     this.interactLatch = false;

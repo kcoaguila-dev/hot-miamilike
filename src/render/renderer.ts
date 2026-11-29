@@ -108,6 +108,8 @@ export class Renderer {
   shake = 0;
   shakeIntensity = 1;
   sway = true;
+  /** High-contrast white outline on projectiles (settings toggle). */
+  bulletOutline = true;
 
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ width: 1280, height: 800, background: 0x0d0b14, antialias: true });
@@ -412,7 +414,7 @@ export class Renderer {
         .lineTo(ox + pr.x, oy + pr.y)
         .stroke({ width: 2.5, color: col, alpha: 0.7 });
       fx.circle(ox + pr.x, oy + pr.y, r).fill(col);
-      fx.circle(ox + pr.x, oy + pr.y, r).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
+      if (this.bulletOutline) fx.circle(ox + pr.x, oy + pr.y, r).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
       fx.circle(ox + pr.x, oy + pr.y, 8).fill({ color: col, alpha: 0.22 });
     }
     // ---- Playtest debug overlays (__GAME_DEBUG__ toggles) ----

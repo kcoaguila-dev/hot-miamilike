@@ -100,15 +100,30 @@
   </div>
 </div>
 
-<div id="pause" class="overlay hidden">
-  <h1 style="letter-spacing:4px">PAUSED</h1>
-  <div class="controls">The music never stopped.</div>
-  <button class="big" id="resume">RESUME</button>
+<div id="pause" class="vt-overlay hidden">
+  <div class="vt-panel">
+    <h2 class="vt-title">PAUSED</h2>
+    <p class="vt-subtitle">THE MUSIC NEVER STOPPED.</p>
+    <h3 class="vt-section">DISPLAY &amp; AUDIO</h3>
+    <div class="vt-row"><label for="vt-sway">Camera sway</label><input type="checkbox" id="vt-sway"></div>
+    <div class="vt-row"><label for="vt-shake">Screen shake</label><span><input type="range" id="vt-shake" min="0" max="100"><span class="vt-value" id="vt-shake-val">80%</span></span></div>
+    <div class="vt-row"><label for="vt-outline">High-contrast bullet outline</label><input type="checkbox" id="vt-outline"></div>
+    <div class="vt-row"><label for="vt-music">Music</label><span><input type="range" id="vt-music" min="0" max="100"><span class="vt-value" id="vt-music-val">50%</span></span></div>
+    <div class="vt-row"><label for="vt-sfx">SFX</label><span><input type="range" id="vt-sfx" min="0" max="100"><span class="vt-value" id="vt-sfx-val">80%</span></span></div>
+    <h3 class="vt-section">KEYS — PLAYER 1</h3>
+    <div id="vt-binds"></div>
+    <div class="vt-note" id="vt-bind-note"></div>
+    <div class="vt-actions">
+      <button class="vt-btn vt-primary" id="resume">RESUME</button>
+      <button class="vt-btn" id="vt-reset-binds">RESET KEYS</button>
+      <button class="vt-btn" id="vt-reset-all">RESET ALL</button>
+    </div>
+  </div>
 </div>
 
 <div id="dead" class="overlay hidden" style="background:rgba(30,4,10,.72)">
   <p class="dead">FLATLINED</p>
-  <div class="controls"><b>R</b> — restart the floor. The track keeps playing.</div>
+  <div class="controls" id="dead-hint"><b>R</b> — restart the floor. The track keeps playing.</div>
 </div>
 
 <div id="clear" class="overlay hidden">

@@ -8,6 +8,12 @@ import { Renderer } from "./render/renderer.js";
 import { addPlayer, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
+import { Hud } from "./ui/hud.js";
+import {
+  BIND_LABELS, codeLabel, DEFAULT_SETTINGS, loadSettings, rebind, resetBinds,
+  saveSettings, type BindAction, type Settings,
+} from "./ui/settings.js";
+import "./ui/styles.css";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -15,6 +21,8 @@ const renderer = new Renderer();
 const audio = new AudioEngine();
 const input = new Input();
 const pad2 = new GamepadP2();
+const settings: Settings = loadSettings();
+const hud = new Hud($);
 const MASK_ORDER: MaskId[] = ["viper", "ram", "ghost", "chronos"];
 
 /** Drop-in co-op: J key or any gamepad press spawns P2 with the next mask. */
@@ -52,15 +60,124 @@ for (const [id, m] of Object.entries(MASKS)) {
   masksEl.appendChild(div);
 }
 
+/** Push the central Settings into renderer/audio/input, persist them,
+ *  and reflect them into every settings control (title + pause panel). */
 function applySettings(): void {
-  renderer.shakeIntensity = Number(($("set-shake") as HTMLInputElement).value) / 100 * 1.25;
-  renderer.sway = ($("set-sway") as HTMLInputElement).checked;
-  audio.setVolumes(
-    Number(($("set-music") as HTMLInputElement).value) / 100,
-    Number(($("set-sfx") as HTMLInputElement).value) / 100,
-  );
+  renderer.shakeIntensity = settings.shake * 1.25;
+  renderer.sway = settings.sway;
+  renderer.bulletOutline = settings.bulletOutline;
+  audio.setVolumes(settings.music, settings.sfx);
+  input.binds = { ...settings.binds };
+  saveSettings(settings);
+  syncSettingsUi();
 }
-for (const id of ["set-shake", "set-sway", "set-music", "set-sfx"]) $(id).addEventListener("input", applySettings);
+
+function syncSettingsUi(): void {
+  const setVal = (id: string, v: string) => { const el = $(id) as HTMLInputElement | null; if (el) el.value = v; };
+  const setChk = (id: string, v: boolean) => { const el = $(id) as HTMLInputElement | null; if (el) el.checked = v; };
+  setVal("set-shake", String(Math.round(settings.shake * 100)));
+  setChk("set-sway", settings.sway);
+  setVal("set-music", String(Math.round(settings.music * 100)));
+  setVal("set-sfx", String(Math.round(settings.sfx * 100)));
+  setChk("vt-sway", settings.sway);
+  setVal("vt-shake", String(Math.round(settings.shake * 100)));
+  setChk("vt-outline", settings.bulletOutline);
+  setVal("vt-music", String(Math.round(settings.music * 100)));
+  setVal("vt-sfx", String(Math.round(settings.sfx * 100)));
+  const sv = $("vt-shake-val"); if (sv) sv.textContent = `${Math.round(settings.shake * 100)}%`;
+  const mv = $("vt-music-val"); if (mv) mv.textContent = `${Math.round(settings.music * 100)}%`;
+  const xv = $("vt-sfx-val"); if (xv) xv.textContent = `${Math.round(settings.sfx * 100)}%`;
+  for (const action of Object.keys(BIND_LABELS) as BindAction[]) {
+    const btn = document.querySelector<HTMLButtonElement>(`[data-bind="${action}"]`);
+    if (btn) btn.textContent = codeLabel(settings.binds[action]);
+  }
+  const dh = $("dead-hint");
+  if (dh) dh.innerHTML = `<b>${codeLabel(settings.binds.restart)}</b> — restart the floor. The track keeps playing.`;
+}
+
+/** Title-screen quick settings write into the same central Settings. */
+function wireTitleSettings(): void {
+  const on = (id: string, fn: (el: HTMLInputElement) => void) => {
+    const el = $(id) as HTMLInputElement | null;
+    if (el) el.addEventListener("input", () => { fn(el); applySettings(); });
+  };
+  on("set-shake", (el) => { settings.shake = Number(el.value) / 100; });
+  on("set-sway", (el) => { settings.sway = el.checked; });
+  on("set-music", (el) => { settings.music = Number(el.value) / 100; });
+  on("set-sfx", (el) => { settings.sfx = Number(el.value) / 100; });
+}
+
+/** Pause-panel settings + key rebinding (click a key, press the new one;
+ *  conflicts swap, Escape cancels). */
+function wirePauseSettings(): void {
+  const on = (id: string, fn: (el: HTMLInputElement) => void) => {
+    const el = $(id) as HTMLInputElement | null;
+    if (el) el.addEventListener("input", () => { fn(el); applySettings(); });
+  };
+  on("vt-sway", (el) => { settings.sway = el.checked; });
+  on("vt-shake", (el) => { settings.shake = Number(el.value) / 100; });
+  on("vt-outline", (el) => { settings.bulletOutline = el.checked; });
+  on("vt-music", (el) => { settings.music = Number(el.value) / 100; });
+  on("vt-sfx", (el) => { settings.sfx = Number(el.value) / 100; });
+
+  const bindsEl = $("vt-binds");
+  if (bindsEl) {
+    for (const action of Object.keys(BIND_LABELS) as BindAction[]) {
+      const row = document.createElement("div");
+      row.className = "vt-row";
+      const lab = document.createElement("label");
+      lab.textContent = BIND_LABELS[action];
+      const btn = document.createElement("button");
+      btn.className = "vt-bind-btn";
+      btn.dataset.bind = action;
+      btn.textContent = codeLabel(settings.binds[action]);
+      btn.onclick = () => listenForBind(action, btn);
+      row.append(lab, btn);
+      bindsEl.appendChild(row);
+    }
+  }
+  const rb = $("vt-reset-binds");
+  if (rb) rb.onclick = () => { settings.binds = resetBinds(); noteBinds("Keys reset to defaults."); applySettings(); };
+  const ra = $("vt-reset-all");
+  if (ra) ra.onclick = () => {
+    Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
+    noteBinds("All settings reset to defaults.");
+    wireTitleSettings();
+  wirePauseSettings();
+  applySettings();
+  };
+}
+
+function noteBinds(text: string): void {
+  const n = $("vt-bind-note");
+  if (n) n.textContent = text;
+}
+
+let listeningBtn: HTMLButtonElement | null = null;
+function listenForBind(action: BindAction, btn: HTMLButtonElement): void {
+  if (listeningBtn) { listeningBtn.classList.remove("vt-listening"); listeningBtn.textContent = codeLabel(settings.binds[btn.dataset.bind as BindAction]); }
+  listeningBtn = btn;
+  btn.classList.add("vt-listening");
+  btn.textContent = "PRESS A KEY…";
+  noteBinds(`Binding ${BIND_LABELS[action]} — press a key, Escape cancels.`);
+  const onKey = (e: KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    window.removeEventListener("keydown", onKey, true);
+    btn.classList.remove("vt-listening");
+    listeningBtn = null;
+    if (e.code === "Escape") { noteBinds("Binding cancelled."); syncSettingsUi(); return; }
+    const { binds, conflict } = rebind(settings.binds, action, e.code);
+    settings.binds = binds;
+    noteBinds(conflict
+      ? `${codeLabel(e.code)} was ${BIND_LABELS[conflict]} — bindings swapped.`
+      : `${BIND_LABELS[action]} → ${codeLabel(e.code)}.`);
+    wireTitleSettings();
+  wirePauseSettings();
+  applySettings();
+  };
+  window.addEventListener("keydown", onKey, true);
+}
 
 function startFloor(floorIndex: number, carryScore: number, deaths: number): void {
   state = createGame(mask, 1987, floorIndex, carryScore, deaths);
@@ -80,6 +197,8 @@ function showBanner(text: string): void {
 
 $("start").onclick = () => {
   audio.init();
+  wireTitleSettings();
+  wirePauseSettings();
   applySettings();
   audio.startMusic();
   started = true;
@@ -141,65 +260,7 @@ function showClear(): void {
 }
 
 function updateHud(): void {
-  const left = state.enemies.filter((e) => e.state !== "dead").length;
-  $("hud-floor").textContent = `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
-  $("hud-left").textContent = `${left} HOSTILE${left === 1 ? "" : "S"}`;
-  $("hud-score").textContent = String(state.combo.score);
-  $("hud-mult").textContent = `×${state.combo.mult} CHAIN ${state.combo.chain}`;
-  ($("hud-combo") as HTMLElement).style.width = `${(state.combo.timerTicks / 210) * 100}%`;
-  const w = state.player.weapon;
-  $("hud-weapon").textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
-  ($("hud-focus") as HTMLElement).style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
-  const hud2 = $("hud-p2");
-  const p2 = state.players[1];
-  if (p2) {
-    hud2.classList.remove("hidden");
-    hud2.textContent = p2.gone
-      ? `P2 ${p2.mask.toUpperCase()} — OUT FOR THIS FLOOR`
-      : p2.downed
-        ? `P2 ${p2.mask.toUpperCase()} — DOWN! ${(p2.downedTicks / 60).toFixed(0)}s`
-        : `P2 ${p2.mask.toUpperCase()} · ${p2.weapon.kind === "fists" ? "FISTS" : `${p2.weapon.kind.toUpperCase()} ${p2.weapon.ammo < 0 ? "∞" : p2.weapon.ammo}`}`;
-  } else hud2.classList.add("hidden");
-  updatePrompt();
-}
-
-/** Context prompt mirroring the sim's interact priority (door kick >
- *  execute > pickup) so the E key — and the touch KICK·E button — is
- *  discoverable. Pure read of state; the sim stays the only decider. */
-function updatePrompt(): void {
-  const el = $("prompt");
-  if (!started || paused || state.phase !== "playing" || state.player.dead) { el.classList.add("hidden"); return; }
-  const p = state.player;
-  const key = document.body.classList.contains("touch") ? "[KICK·E]" : "[E]";
-  let text: string | null = null;
-  for (const d of state.doors) {
-    if (d.open) continue;
-    const nx = Math.max(d.x, Math.min(p.x, d.x + d.w));
-    const ny = Math.max(d.y, Math.min(p.y, d.y + d.h));
-    if (Math.hypot(p.x - nx, p.y - ny) < 56) { text = `${key} KICK DOOR`; break; }
-  }
-  if (!text) {
-    for (const e of state.enemies) {
-      if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key} EXECUTE`; break; }
-    }
-  }
-  // Co-op rescue outranks everything: a downed partner is the loudest fact.
-  for (const pl of state.players) {
-    if (!pl.downed) continue;
-    const partner = state.players.find((o) => o.id !== pl.id);
-    if (partner && isStanding(partner)) {
-      text = Math.hypot(partner.x - pl.x, partner.y - pl.y) < REVIVE_RANGE
-        ? `REVIVING P${pl.id}… HOLD POSITION`
-        : `P${pl.id} IS DOWN — ${(pl.downedTicks / 60).toFixed(0)}s TO REACH THEM`;
-    }
-  }
-  if (!text) {
-    for (const fw of state.floorWeapons) {
-      if (Math.hypot(p.x - fw.x, p.y - fw.y) < 46) { text = `${key} TAKE ${fw.weapon.kind.toUpperCase()}`; break; }
-    }
-  }
-  if (text) { el.textContent = text; el.classList.remove("hidden"); }
-  else el.classList.add("hidden");
+  hud.update(state, { started, paused, interactCode: settings.binds.interact });
 }
 
 async function boot(): Promise<void> {
@@ -209,6 +270,8 @@ async function boot(): Promise<void> {
   if (window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) {
     document.body.classList.add("touch");
   }
+  wireTitleSettings();
+  wirePauseSettings();
   applySettings();
 
   let acc = 0;
@@ -221,7 +284,7 @@ async function boot(): Promise<void> {
     if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
 
     if (started && !paused) {
-      if (input.consumePause()) { paused = true; $("pause").classList.remove("hidden"); }
+      if (input.consumePause()) { paused = true; syncSettingsUi(); $("pause").classList.remove("hidden"); }
       if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart())) restartFloor();
       else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
       if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
