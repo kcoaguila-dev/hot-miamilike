@@ -9,11 +9,11 @@ describe("WP-15 sprite manifest", () => {
   it("names the full 18-sprite pack: 7 characters, 7 weapons, 4 tiles", () => {
     // The files themselves were verified on disk at integration time
     // (public/assets/sprites/, all RGBA PNGs at the documented sizes).
-    expect(SPRITE_NAMES).toHaveLength(18);
-    expect(new Set(SPRITE_NAMES).size).toBe(18);
+    expect(SPRITE_NAMES).toHaveLength(20);
+    expect(new Set(SPRITE_NAMES).size).toBe(20);
     expect(SPRITE_NAMES.filter((n) => n.startsWith("char_"))).toHaveLength(7);
     expect(SPRITE_NAMES.filter((n) => n.startsWith("weapon_"))).toHaveLength(7);
-    expect(SPRITE_NAMES.filter((n) => n.startsWith("tile_"))).toHaveLength(4);
+    expect(SPRITE_NAMES.filter((n) => n.startsWith("tile_"))).toHaveLength(6);
   });
 });
 

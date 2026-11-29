@@ -75,19 +75,31 @@ let paused = false;
 let hitstop = 0;
 let lastFocus = false;
 
-// Mask select cards.
+// Mask select cards (emblem + name + perk), click or keyboard.
 const masksEl = $("masks");
+function selectMask(id: MaskId): void {
+  mask = id;
+  [...masksEl.children].forEach((c, i) => c.classList.toggle("sel", MASK_ORDER[i] === id));
+}
 for (const [id, m] of Object.entries(MASKS)) {
   const div = document.createElement("div");
   div.className = "mask" + (id === mask ? " sel" : "");
-  div.innerHTML = `<b>${m.name}</b><span>${m.desc}</span>`;
-  div.onclick = () => {
-    mask = id as MaskId;
-    for (const c of masksEl.children) c.classList.remove("sel");
-    div.classList.add("sel");
-  };
+  div.innerHTML = `<b>${m.name.toUpperCase()}</b><img class="mask-emblem" src="assets/sprites/mask_${id}.png" alt=""><i class="mask-rule"></i><span>${m.desc}</span>`;
+  div.onclick = () => selectMask(id as MaskId);
   masksEl.appendChild(div);
 }
+// Title keyboard flow, as the footer promises: A/D or arrows pick a
+// mask, Enter starts the contract. Inert while typing a seed, while
+// the settings modal is up, or once the title is gone.
+document.addEventListener("keydown", (e) => {
+  if ($("title").classList.contains("hidden")) return;
+  if (!$("settings-modal").classList.contains("hidden")) return;
+  if (document.activeElement instanceof HTMLInputElement) return;
+  const idx = MASK_ORDER.indexOf(mask);
+  if (e.code === "ArrowLeft" || e.code === "KeyA") selectMask(MASK_ORDER[(idx + MASK_ORDER.length - 1) % MASK_ORDER.length]!);
+  else if (e.code === "ArrowRight" || e.code === "KeyD") selectMask(MASK_ORDER[(idx + 1) % MASK_ORDER.length]!);
+  else if (e.code === "Enter") ($("start") as HTMLButtonElement).click();
+});
 
 /** Push the central Settings into renderer/audio/input, persist them,
  *  and reflect them into every settings control (title + pause panel). */

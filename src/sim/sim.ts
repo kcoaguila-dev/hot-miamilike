@@ -49,7 +49,7 @@ export function createFloorStateFromDef(
     rng,
     worldW: def.worldW,
     worldH: def.worldH,
-    walls: def.walls.map((w) => ({ ...w, glass: w.glass ?? false, broken: false })),
+    walls: def.walls.map((w) => ({ ...w, glass: w.glass ?? false, broken: false, desk: w.desk ?? false })),
     doors: def.doors.map((d, i) => ({ ...d, id: i, open: false })),
     player: p1,
     players: [p1],

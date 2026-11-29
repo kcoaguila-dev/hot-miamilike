@@ -29,10 +29,10 @@ export const FLOORS: FloorDef[] = [
       { x: 628, y: 24, w: 24, h: 146 },
       { x: 628, y: 218, w: 24, h: 170 },
       // Cover blocks.
-      { x: 220, y: 520, w: 90, h: 28 },
-      { x: 900, y: 540, w: 90, h: 28 },
-      { x: 300, y: 180, w: 28, h: 110 },
-      { x: 950, y: 160, w: 110, h: 28 },
+      { x: 220, y: 520, w: 90, h: 28, desk: true },
+      { x: 900, y: 540, w: 90, h: 28, desk: true },
+      { x: 300, y: 180, w: 28, h: 110, desk: true },
+      { x: 950, y: 160, w: 110, h: 28, desk: true },
       // Glass office front (see-through, bullet-breakable, blocks movement until broken).
       { x: 380, y: 100, w: 8, h: 180, glass: true },
     ],
@@ -74,11 +74,11 @@ export const FLOORS: FloorDef[] = [
       { x: 452, y: 388, w: 300, h: 24 },
       { x: 800, y: 388, w: 456, h: 24 },
       // Club booths / cover.
-      { x: 140, y: 330, w: 120, h: 28 },
-      { x: 140, y: 560, w: 28, h: 120 },
-      { x: 620, y: 160, w: 130, h: 28 },
-      { x: 980, y: 560, w: 130, h: 28 },
-      { x: 980, y: 140, w: 28, h: 120 },
+      { x: 140, y: 330, w: 120, h: 28, desk: true },
+      { x: 140, y: 560, w: 28, h: 120, desk: true },
+      { x: 620, y: 160, w: 130, h: 28, desk: true },
+      { x: 980, y: 560, w: 130, h: 28, desk: true },
+      { x: 980, y: 140, w: 28, h: 120, desk: true },
       // Glass DJ booth.
       { x: 560, y: 620, w: 180, h: 8, glass: true },
     ],
@@ -127,10 +127,10 @@ export const FLOORS: FloorDef[] = [
       { x: 540, y: 90, w: 20, h: 110 },
       { x: 720, y: 90, w: 20, h: 110 },
       // Cover.
-      { x: 200, y: 390, w: 110, h: 28 },
-      { x: 970, y: 390, w: 110, h: 28 },
-      { x: 330, y: 640, w: 28, h: 90 },
-      { x: 920, y: 640, w: 28, h: 90 },
+      { x: 200, y: 390, w: 110, h: 28, desk: true },
+      { x: 970, y: 390, w: 110, h: 28, desk: true },
+      { x: 330, y: 640, w: 28, h: 90, desk: true },
+      { x: 920, y: 640, w: 28, h: 90, desk: true },
       // Glass vault window.
       { x: 560, y: 200, w: 160, h: 8, glass: true },
     ],

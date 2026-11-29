@@ -22,7 +22,7 @@ export const SPRITE_NAMES = [
   "char_marksman", "char_flanker", "char_bruiser",
   "weapon_bat", "weapon_knife", "weapon_pistol", "weapon_suppressed",
   "weapon_smg", "weapon_shotgun", "weapon_laser",
-  "tile_floor", "tile_wall", "tile_door", "tile_glass",
+  "tile_floor", "tile_floor_alt", "tile_wall", "tile_door", "tile_glass", "tile_prop_desk",
 ] as const;
 
 /** Keyed sprite pool with a free list. Sprites are created lazily,
@@ -172,6 +172,9 @@ export class Renderer {
   // 48px scale instead of stretching — stretched across a long wall the
   // panel detail squashed into a flat band (live-check finding).
   private tilePool = new KeyedPool<TilingSprite>(() => new TilingSprite({ texture: Texture.EMPTY, width: 48, height: 48 }), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
+  private deskPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
+  private floorTexBase: Texture | null = null;
+  private floorTexAlt: Texture | null = null;
   private propPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.propLayer.addChild(s), (s) => this.propLayer.removeChild(s));
   private charPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.5); return s; }, (s) => this.charLayer.addChild(s), (s) => this.charLayer.removeChild(s));
   private weapPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.12, 0.5); return s; }, (s) => this.weapLayer.addChild(s), (s) => this.weapLayer.removeChild(s));
@@ -202,17 +205,19 @@ export class Renderer {
         // Asset missing (e.g. the single-file build): greybox fallback.
       }
     }));
+    // Trim the frame 3px inward on every side: the source tile's dark
+    // edge pixels tiled into a harsh black waffle grid (readability
+    // pass) — the trimmed frame keeps the worn centre, drops the grid.
+    const mkTrimmed = (tex: Texture) => new Texture({
+      source: tex.source,
+      frame: new Rectangle(3, 3, Math.max(1, tex.source.width - 6), Math.max(1, tex.source.height - 6)),
+    });
     const floor = this.tex.get("tile_floor");
     if (floor) {
-      // Trim the frame 3px inward on every side: the source tile's dark
-      // edge pixels tiled into a harsh black waffle grid (readability
-      // pass) — the trimmed frame keeps the worn centre, drops the grid.
-      const src = floor.source;
-      const trimmed = new Texture({
-        source: src,
-        frame: new Rectangle(3, 3, Math.max(1, src.width - 6), Math.max(1, src.height - 6)),
-      });
-      this.floorTile = new TilingSprite({ texture: trimmed, width: 1280, height: 800 });
+      this.floorTexBase = mkTrimmed(floor);
+      const alt = this.tex.get("tile_floor_alt");
+      if (alt) this.floorTexAlt = mkTrimmed(alt);
+      this.floorTile = new TilingSprite({ texture: this.floorTexBase, width: 1280, height: 800 });
       this.tileLayer.addChild(this.floorTile);
     }
   }
@@ -224,6 +229,7 @@ export class Renderer {
    *  texture that outlives the call. */
   resetFloor(): void {
     this.tilePool.reset();
+    this.deskPool.reset();
     this.propPool.reset();
     this.charPool.reset();
     this.weapPool.reset();
@@ -342,6 +348,8 @@ export class Renderer {
       this.floorTile.y = oy;
       this.floorTile.width = state.worldW;
       this.floorTile.height = state.worldH;
+      const wantFloor = state.floorIndex === 1 && this.floorTexAlt ? this.floorTexAlt : this.floorTexBase;
+      if (wantFloor && this.floorTile.texture !== wantFloor) this.floorTile.texture = wantFloor;
       this.floorTile.tint = mixHex(pal.floor, 0xffffff, 0.38);
     } else {
       g.rect(ox, oy, state.worldW, state.worldH).fill(pal.floor);
@@ -351,6 +359,8 @@ export class Renderer {
     }
     const wallTex = this.tex.get("tile_wall");
     const glassTex = this.tex.get("tile_glass");
+    const deskTex = this.tex.get("tile_prop_desk");
+    const usedDesks = new Set<string>();
     state.walls.forEach((w, i) => {
       if (w.glass) {
         if (glassTex) {
@@ -365,6 +375,25 @@ export class Renderer {
         } else {
           g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.28 });
           g.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1, color: pal.glassEdge, alpha: 0.7 });
+        }
+      } else if (w.desk && deskTex) {
+        // Cover blocks wear the desk prop: natural-size desks tiled
+        // along the block's long axis (rotated for vertical blocks),
+        // centred on the collision rect with a slight visual overhang.
+        const horiz = w.w >= w.h;
+        const n = Math.max(1, Math.round((horiz ? w.w : w.h) / 76));
+        for (let k = 0; k < n; k++) {
+          const key = `dk${i}_${k}`;
+          const s = this.deskPool.obtain(key);
+          usedDesks.add(key);
+          s.texture = deskTex;
+          s.anchor.set(0.5);
+          const t = (k + 0.5) / n;
+          s.x = ox + (horiz ? w.x + w.w * t : w.x + w.w / 2);
+          s.y = oy + (horiz ? w.y + w.h / 2 : w.y + w.h * t);
+          s.rotation = horiz ? 0 : Math.PI / 2;
+          s.tint = mixHex(pal.wall, 0xffffff, 0.5);
+          s.alpha = 1;
         }
       } else if (wallTex) {
         const s = this.tilePool.obtain(`w${i}`);
@@ -400,6 +429,7 @@ export class Renderer {
       }
     }
     this.tilePool.sweep(usedTiles);
+    this.deskPool.sweep(usedDesks);
 
     // ---------- Layer 2: corpses, props, actors (desaturated) ----------
     const g2 = this.g2;

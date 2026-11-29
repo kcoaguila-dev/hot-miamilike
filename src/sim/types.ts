@@ -24,7 +24,7 @@ export interface WeaponDef {
 
 export interface HeldWeapon { kind: WeaponKind; ammo: number }
 
-export interface Wall { x: number; y: number; w: number; h: number; glass: boolean; broken: boolean }
+export interface Wall { x: number; y: number; w: number; h: number; glass: boolean; broken: boolean; desk: boolean }
 export interface Door { id: number; x: number; y: number; w: number; h: number; open: boolean; vertical: boolean }
 
 export interface Player {
@@ -189,7 +189,7 @@ export interface FloorDef {
   paletteId: PaletteId;
   worldW: number; worldH: number;
   playerStart: { x: number; y: number };
-  walls: { x: number; y: number; w: number; h: number; glass?: boolean }[];
+  walls: { x: number; y: number; w: number; h: number; glass?: boolean; desk?: boolean }[];
   doors: { x: number; y: number; w: number; h: number; vertical: boolean }[];
   enemies: { kind: EnemyKind; x: number; y: number; patrol?: { x: number; y: number }[] }[];
   weapons: { kind: WeaponKind; x: number; y: number }[];
