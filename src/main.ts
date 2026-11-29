@@ -566,12 +566,13 @@ async function boot(): Promise<void> {
     let rx = input.mouseX;
     let ry = input.mouseY;
     if (input.usingTouch && state) {
-      const aimNow = input.touchAim.active
-        ? input.touchAim.angle
-        : Math.atan2(input.mouseY + renderer.camY - state.player.y, input.mouseX + renderer.camX - state.player.x);
+      // Stick released: keep the reticle where the player actually aims
+      // (the sim's stored aim), never toward a stale mouse position.
+      const aimNow = input.touchAim.active ? input.touchAim.angle : state.player.aim;
       rx = state.player.x - renderer.camX + Math.cos(aimNow) * 110;
       ry = state.player.y - renderer.camY + Math.sin(aimNow) * 110;
     }
+    renderer.aimGuide = input.usingTouch;
     renderer.draw(state, rx, ry);
   };
   requestAnimationFrame(loop);

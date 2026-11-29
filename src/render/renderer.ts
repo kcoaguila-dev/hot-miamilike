@@ -110,6 +110,8 @@ export class Renderer {
   sway = true;
   /** High-contrast white outline on projectiles (settings toggle). */
   bulletOutline = true;
+  /** Touch mode: draw the dashed aim guide + enlarged reticle. */
+  aimGuide = false;
 
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ width: 1280, height: 800, background: 0x0d0b14, antialias: true });
@@ -445,7 +447,26 @@ export class Renderer {
       for (const e of state.enemies) if (e.state !== "dead") fx.circle(ox + e.x, oy + e.y, e.r).stroke({ width: 1.5, color: 0xff2d78, alpha: 0.8 });
       for (const pl of state.players) if (!pl.dead) fx.circle(ox + pl.x, oy + pl.y, pl.r).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.9 });
     }
-    // Aim reticle.
+    // Aim guide + reticle. On touch there is no cursor, so the aim
+    // direction gets a dashed guide line from the player to the reticle
+    // and a larger reticle — without it, aiming is unreadable.
+    if (this.aimGuide && state.phase === "playing" && !state.player.dead && !state.player.downed) {
+      const px = ox + state.player.x;
+      const py = oy + state.player.y;
+      const dx = mouseX - px;
+      const dy = mouseY - py;
+      const len = Math.hypot(dx, dy);
+      if (len > 24) {
+        const ux = dx / len;
+        const uy = dy / len;
+        for (let d = 18; d < len - 12; d += 14) {
+          const d2 = Math.min(d + 7, len - 12);
+          fx.moveTo(px + ux * d, py + uy * d).lineTo(px + ux * d2, py + uy * d2)
+            .stroke({ width: 2, color: 0x00e5ff, alpha: 0.35 });
+        }
+      }
+      fx.circle(mouseX, mouseY, 11).stroke({ width: 2, color: 0x00e5ff, alpha: 0.5 });
+    }
     fx.circle(mouseX, mouseY, 7).stroke({ width: 2, color: 0x00e5ff });
     fx.circle(mouseX, mouseY, 1.5).fill(0x00e5ff);
   }

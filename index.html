@@ -72,6 +72,8 @@
   body.compact #btn-restart { right:288px; bottom:44px; width:60px; height:60px; font-size:9px; }
   #fs-btn { display:none; }
   body.touch #fs-btn { display:inline-block; }
+  body.touch #touch-controls { display:block !important; }
+  body.touch #kb-controls { display:none; }
   #rotate { display:none; }
   @media (orientation: portrait) {
     body.touch #rotate { display:flex; position:absolute; inset:0; z-index:30; background:rgba(5,5,16,.88); color:var(--cyan); align-items:center; justify-content:center; text-align:center; font-size:20px; letter-spacing:3px; padding:24px; }
@@ -116,7 +118,12 @@
   <button class="big" id="title-settings" style="background:#241a30;border-color:#6e2438;margin-left:10px">SETTINGS</button>
   <button class="big" id="fs-btn" style="background:#241a30;border-color:#6e2438;margin-left:10px">FULLSCREEN</button>
   <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="display:block;margin:12px auto 0;width:280px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:7px 10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
-  <div class="controls">
+  <div class="controls" id="touch-controls" style="display:none">
+    <b>LEFT STICK</b> move · <b>RIGHT STICK</b> aim — the dashed line shows where you're aiming; push the stick far to <b>FIRE</b><br/>
+    <b>KICK</b> door kick / execute / pick up · <b>DASH</b> phase dash · <b>FOCUS</b> (hold) slow-mo · <b>THROW</b> throw weapon · <b>RESTART</b> retry the floor<br/>
+    <b>2P LOCAL CO-OP</b> — a second player taps in with another touch or a gamepad.
+  </div>
+  <div class="controls" id="kb-controls">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>
     <b>2P LOCAL CO-OP</b> — press <b>J</b> or any gamepad button to drop in. P2: <b>Arrows</b> + <b>,</b> fire · <b>.</b> dash · <b>/</b> throw · <b>M</b> interact · <b>N</b> focus, or a gamepad (twin-stick, RT fire). Downed partners bleed out in 10s — stand close to revive.<br/>
     <b>Space</b> Phase Dash (i-frames, resets on melee kill) · <b>Shift</b> Reflex Focus (slow-mo, refills on kills)<br/>
