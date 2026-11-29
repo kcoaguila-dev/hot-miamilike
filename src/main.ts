@@ -5,7 +5,7 @@ import { AudioEngine } from "./audio/audio.js";
 import { Input } from "./input/input.js";
 import { GamepadP2 } from "./input/gamepad.js";
 import { Renderer } from "./render/renderer.js";
-import { addPlayer, createGame, gradeFor, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
+import { addPlayer, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
 
@@ -65,7 +65,7 @@ for (const id of ["set-shake", "set-sway", "set-music", "set-sfx"]) $(id).addEve
 function startFloor(floorIndex: number, carryScore: number, deaths: number): void {
   state = createGame(mask, 1987, floorIndex, carryScore, deaths);
   floorSnap = takeSnapshot(state);
-  renderer.decals = [];
+  renderer.resetFloor();
   $("hud").classList.remove("hidden");
   $("clear").classList.add("hidden");
   $("dead").classList.add("hidden");
@@ -102,7 +102,7 @@ function restartFloor(): void {
   const deaths = state.deaths;
   state = restoreSnapshot(floorSnap);
   state.deaths = deaths;
-  renderer.decals = [];
+  renderer.resetFloor();
   $("dead").classList.add("hidden");
 }
 
@@ -274,4 +274,18 @@ void boot();
   startFloor,
   restartFloor,
   setMask(m: MaskId) { mask = m; },
+  /** Live renderer overlay flags: { hitboxes, sightlines, soundTiles }. */
+  debug: renderer.debug,
+  setDebug(patch: Partial<typeof renderer.debug>) { Object.assign(renderer.debug, patch); },
+  hash() { return hashState(state); },
+  /** Advance the sim n ticks with the current live inputs (playtesting). */
+  stepTicks(n: number) {
+    for (let i = 0; i < n; i++) {
+      const aim = Math.atan2(input.mouseY + renderer.camY - state.player.y, input.mouseX + renderer.camX - state.player.x);
+      const f2 = pad2.connected ? pad2.frame() : input.frame2();
+      step(state, input.frame(aim), f2);
+      handleEvents();
+    }
+    updateHud();
+  },
 };

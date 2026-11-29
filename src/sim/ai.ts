@@ -74,7 +74,7 @@ export interface FlowField { cols: number; rows: number; data: Int32Array }
 // what routes them through doorways on the zig-zag floors. Derived state
 // only: a pure function of GameState, never stored or snapshotted.
 // ---------------------------------------------------------------------------
-function buildFlowField(state: GameState): FlowField {
+export function buildFlowField(state: GameState): FlowField {
   const cols = Math.ceil(state.worldW / FLOW_CELL);
   const rows = Math.ceil(state.worldH / FLOW_CELL);
   const data = new Int32Array(cols * rows).fill(-1);

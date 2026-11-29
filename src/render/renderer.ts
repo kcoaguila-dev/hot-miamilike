@@ -11,10 +11,68 @@
 // Flanker, slim frame + bat on the Rusher.
 import { Application, ColorMatrixFilter, Container, Graphics, Text } from "pixi.js";
 import type { GameState } from "../sim/types.js";
+import { buildFlowField, SIGHT_RANGE } from "../sim/ai.js";
 import { LAYER_FILTERS, PALETTES } from "./layers.js";
 
 interface Decal { x: number; y: number; a: number; r: number; kind: "blood" | "casing" }
 interface Ghost { x: number; y: number; life: number }
+
+/** Persistent floor decals (blood, shell casings). Leak audit: there is
+ *  NO RenderTexture and no per-decal Graphics/Sprite anywhere — decals are
+ *  plain data redrawn each frame into the single shared Layer-3 Graphics,
+ *  which is clear()ed in place. The store owns ONE backing array for the
+ *  app's lifetime: reset() empties it in place (length = 0) instead of
+ *  allocating a new one, and adds are FIFO-capped so a long floor cannot
+ *  grow it without bound. */
+export class DecalStore {
+  readonly items: Decal[] = [];
+  constructor(readonly cap = 320) {}
+  addBlood(x: number, y: number): void {
+    for (let i = 0; i < 5; i++) {
+      this.items.push({ x: x + Math.sin(i * 37.7) * 16, y: y + Math.cos(i * 29.3) * 13, a: i * 1.7, r: 6 + (i % 3) * 4, kind: "blood" });
+    }
+    this.trim();
+  }
+  addCasing(x: number, y: number): void {
+    this.items.push({ x: x + 12, y: y + 8, a: x * 0.37, r: 2, kind: "casing" });
+    this.trim();
+  }
+  private trim(): void {
+    if (this.items.length > this.cap) this.items.splice(0, this.items.length - this.cap);
+  }
+  reset(): void {
+    this.items.length = 0; // cleared in place — same backing array forever
+  }
+}
+
+/** Pure 2P-aware camera target. Focus is the centroid of the standing
+ *  players; the cursor lead applies in full solo and damped in co-op so
+ *  P1's aim never drags P2 out of frame. The target is clamped so the
+ *  viewport never leaves the world (with world == viewport it is always
+ *  0, which is why both players are structurally always framed). */
+export function computeCameraTarget(
+  players: { x: number; y: number }[],
+  mouseX: number, mouseY: number,
+  viewW: number, viewH: number,
+  worldW: number, worldH: number,
+  swayOn: boolean,
+): { x: number; y: number } {
+  const focus = players.length > 0
+    ? {
+        x: players.reduce((a, p) => a + p.x, 0) / players.length,
+        y: players.reduce((a, p) => a + p.y, 0) / players.length,
+      }
+    : { x: worldW / 2, y: worldH / 2 };
+  const leadScale = swayOn ? (players.length > 1 ? 0.4 : 1) : 0;
+  const leadX = (mouseX - viewW / 2) * 0.16 * leadScale;
+  const leadY = (mouseY - viewH / 2) * 0.16 * leadScale;
+  const maxX = Math.max(0, worldW - viewW);
+  const maxY = Math.max(0, worldH - viewH);
+  return {
+    x: Math.min(Math.max(focus.x - viewW / 2 + leadX, 0), maxX),
+    y: Math.min(Math.max(focus.y - viewH / 2 + leadY, 0), maxY),
+  };
+}
 
 const ENEMY_COLORS: Record<string, number> = {
   rusher: 0xff7847, grunt: 0xe8e3d8, shotgunner: 0xffc247, marksman: 0xc77dff, flanker: 0x47ffd7, bruiser: 0xff4757,
@@ -35,7 +93,11 @@ export class Renderer {
   private g1 = new Graphics();
   private g2 = new Graphics();
   private g3 = new Graphics();
-  decals: Decal[] = [];
+  readonly decalStore = new DecalStore();
+  /** Backwards-compatible view of the decal store's backing array. */
+  get decals(): Decal[] { return this.decalStore.items; }
+  /** Playtest overlays, toggled via __GAME_DEBUG__. */
+  debug = { hitboxes: false, sightlines: false, soundTiles: false };
   private ghosts: Ghost[] = [];
   private labels: Text[] = [];
   private labelSig = "";
@@ -57,6 +119,23 @@ export class Renderer {
     this.layer2.addChild(this.g2);
     this.layer3.addChild(this.g3);
     this.app.stage.addChild(this.layer1, this.layer2, this.layer3);
+  }
+
+  /** Full per-floor renderer reset (R restart / floor change): clears the
+   *  decal store in place, drops ghosts and hit-flash bookkeeping (stale
+   *  enemy-id entries would otherwise flash on the new floor), and destroys
+   *  pooled label Texts. Safe to call 50+ times: nothing here allocates a
+   *  texture that outlives the call. */
+  resetFloor(): void {
+    this.decalStore.reset();
+    this.ghosts = [];
+    this.prevHp.clear();
+    this.flashTicks.clear();
+    this.flashDraws = [];
+    for (const t of this.labels) { this.layer3.removeChild(t); t.destroy(); }
+    this.labels = [];
+    this.labelSig = "";
+    this.shake = 0;
   }
 
   /** Pickup name labels, pooled Pixi Text in the unfiltered signal layer.
@@ -85,31 +164,30 @@ export class Renderer {
   onEvents(state: GameState): void {
     for (const ev of state.events) {
       if (ev.type === "kill" || ev.type === "execute") {
-        for (let i = 0; i < 5; i++) {
-          this.decals.push({ x: ev.x + (Math.sin(i * 37.7) * 16), y: ev.y + (Math.cos(i * 29.3) * 13), a: i * 1.7, r: 6 + (i % 3) * 4, kind: "blood" });
-        }
+        this.decalStore.addBlood(ev.x, ev.y);
         this.shake = Math.min(9, this.shake + 4);
       }
       if (ev.type === "shot") {
-        this.decals.push({ x: ev.x + 12, y: ev.y + 8, a: ev.x * 0.37, r: 2, kind: "casing" });
+        this.decalStore.addCasing(ev.x, ev.y);
         if (ev.kind === "shotgun") this.shake = Math.min(10, this.shake + 5);
       }
       if (ev.type === "doorKick" || ev.type === "glassBreak") this.shake = Math.min(10, this.shake + 4);
       if (ev.type === "playerDead") this.shake = 12;
     }
-    if (this.decals.length > 320) this.decals.splice(0, this.decals.length - 320);
   }
 
   draw(state: GameState, mouseX: number, mouseY: number): void {
     const p = state.player;
     const pal = PALETTES[state.paletteId];
-    // Cursor-lead camera, capped so the player never loses their own flank.
-    const leadX = (mouseX - 640) * 0.16;
-    const leadY = (mouseY - 400) * 0.16;
-    const targetX = p.x - 640 + leadX;
-    const targetY = p.y - 400 + leadY;
-    this.camX += (targetX - this.camX) * 0.12;
-    this.camY += (targetY - this.camY) * 0.12;
+    // 2P-aware camera: centroid focus, cursor lead damped in co-op,
+    // clamped so the viewport never leaves the world.
+    const standing = state.players.filter((pl) => !pl.dead && !pl.gone);
+    const target = computeCameraTarget(
+      standing.length > 0 ? standing : [p],
+      mouseX, mouseY, 1280, 800, state.worldW, state.worldH, this.sway,
+    );
+    this.camX += (target.x - this.camX) * 0.12;
+    this.camY += (target.y - this.camY) * 0.12;
     const maxX = Math.max(0, state.worldW - 1280);
     const maxY = Math.max(0, state.worldH - 800);
     this.camX = Math.min(Math.max(this.camX, 0), maxX);
@@ -336,6 +414,34 @@ export class Renderer {
       fx.circle(ox + pr.x, oy + pr.y, r).fill(col);
       fx.circle(ox + pr.x, oy + pr.y, r).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
       fx.circle(ox + pr.x, oy + pr.y, 8).fill({ color: col, alpha: 0.22 });
+    }
+    // ---- Playtest debug overlays (__GAME_DEBUG__ toggles) ----
+    if (this.debug.soundTiles) {
+      // BFS flow-field tiles: distance-to-nearest-player as a heat grid.
+      const flow = buildFlowField(state);
+      const CELL = 32;
+      for (let cy = 0; cy < flow.rows; cy++) {
+        for (let cx = 0; cx < flow.cols; cx++) {
+          const d = flow.data[cx + cy * flow.cols]!;
+          if (d < 0) continue;
+          const heat = Math.max(0, 0.20 - d * 0.012);
+          if (heat > 0.02) fx.rect(ox + cx * CELL + 1, oy + cy * CELL + 1, CELL - 2, CELL - 2).fill({ color: 0x00e5ff, alpha: heat });
+        }
+      }
+    }
+    if (this.debug.sightlines) {
+      for (const e of state.enemies) {
+        if (e.state === "dead") continue;
+        fx.circle(ox + e.x, oy + e.y, SIGHT_RANGE).stroke({ width: 1, color: 0xc77dff, alpha: 0.13 });
+        fx.moveTo(ox + e.x, oy + e.y).lineTo(ox + e.lastSeenX, oy + e.lastSeenY)
+          .stroke({ width: 1, color: 0xc77dff, alpha: 0.5 });
+      }
+    }
+    if (this.debug.hitboxes) {
+      for (const w of state.walls) fx.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1.5, color: 0xff2d78, alpha: 0.8 });
+      for (const d of state.doors) fx.rect(ox + d.x, oy + d.y, d.w, d.h).stroke({ width: 1.5, color: 0xffb020, alpha: 0.9 });
+      for (const e of state.enemies) if (e.state !== "dead") fx.circle(ox + e.x, oy + e.y, e.r).stroke({ width: 1.5, color: 0xff2d78, alpha: 0.8 });
+      for (const pl of state.players) if (!pl.dead) fx.circle(ox + pl.x, oy + pl.y, pl.r).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.9 });
     }
     // Aim reticle.
     fx.circle(mouseX, mouseY, 7).stroke({ width: 2, color: 0x00e5ff });
