@@ -9,10 +9,59 @@
 // Enemy archetypes read by SILHOUETTE, not jacket color (WP-13): shoulder
 // pads on the Bruiser, long barrel + visor on the Marksman, hood on the
 // Flanker, slim frame + bat on the Rusher.
-import { Application, ColorMatrixFilter, Container, Graphics, Text } from "pixi.js";
-import type { GameState } from "../sim/types.js";
+import { Application, Assets, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
+import type { GameState, WeaponKind } from "../sim/types.js";
 import { buildFlowField, SIGHT_RANGE } from "../sim/ai.js";
-import { LAYER_FILTERS, PALETTES } from "./layers.js";
+import { LAYER_FILTERS, mixHex, PALETTES } from "./layers.js";
+
+/** WP-15 sprite manifest (public/assets/sprites/). Every entry is
+ *  optional at runtime: a missing/failed texture falls back to the
+ *  greybox vector drawing for that category. */
+export const SPRITE_NAMES = [
+  "char_player", "char_rusher", "char_grunt", "char_shotgunner",
+  "char_marksman", "char_flanker", "char_bruiser",
+  "weapon_bat", "weapon_knife", "weapon_pistol", "weapon_suppressed",
+  "weapon_smg", "weapon_shotgun", "weapon_laser",
+  "tile_floor", "tile_wall", "tile_door", "tile_glass",
+] as const;
+
+/** Keyed sprite pool with a free list. Sprites are created lazily,
+ *  reused across frames and floors, and NEVER destroyed per frame —
+ *  sweep() parks unused sprites on the free list instead of freeing
+ *  them, so 50 R-key resets cannot leak display objects or textures
+ *  (textures are preloaded once and shared, never owned by the pool). */
+export class KeyedPool<T> {
+  readonly active = new Map<string, T>();
+  private freeList: T[] = [];
+  constructor(
+    private create: () => T,
+    private attach: (o: T) => void,
+    private detach: (o: T) => void,
+  ) {}
+  obtain(key: string): T {
+    let o = this.active.get(key);
+    if (!o) {
+      o = this.freeList.pop() ?? this.create();
+      this.attach(o);
+      this.active.set(key, o);
+    }
+    return o;
+  }
+  sweep(used: ReadonlySet<string>): void {
+    for (const [k, o] of this.active) {
+      if (!used.has(k)) {
+        this.detach(o);
+        this.freeList.push(o);
+        this.active.delete(k);
+      }
+    }
+  }
+  reset(): void {
+    for (const [, o] of this.active) { this.detach(o); this.freeList.push(o); }
+    this.active.clear();
+  }
+  get pooledCount(): number { return this.active.size + this.freeList.length; }
+}
 
 interface Decal { x: number; y: number; a: number; r: number; kind: "blood" | "casing" }
 interface Ghost { x: number; y: number; life: number }
@@ -112,6 +161,17 @@ export class Renderer {
   bulletOutline = true;
   /** Touch mode: draw the dashed aim guide + enlarged reticle. */
   aimGuide = false;
+  // WP-15 sprites: preloaded textures + pooled display objects per layer.
+  private tex = new Map<string, Texture>();
+  private tileLayer = new Container();
+  private propLayer = new Container();
+  private charLayer = new Container();
+  private weapLayer = new Container();
+  private floorTile: TilingSprite | null = null;
+  private tilePool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
+  private propPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.propLayer.addChild(s), (s) => this.propLayer.removeChild(s));
+  private charPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.5); return s; }, (s) => this.charLayer.addChild(s), (s) => this.charLayer.removeChild(s));
+  private weapPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.12, 0.5); return s; }, (s) => this.weapLayer.addChild(s), (s) => this.weapLayer.removeChild(s));
 
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ width: 1280, height: 800, background: 0x0d0b14, antialias: true });
@@ -119,10 +179,31 @@ export class Renderer {
     this.layer1.filters = [layerFilter(LAYER_FILTERS.layer1)];
     this.layer2.filters = [layerFilter(LAYER_FILTERS.layer2)];
     this.layer3.filters = []; // WP-12: Layer 3 stays at full chroma, always.
-    this.layer1.addChild(this.g1);
-    this.layer2.addChild(this.g2);
+    this.layer1.addChild(this.g1, this.tileLayer);
+    this.layer2.addChild(this.g2, this.propLayer, this.charLayer, this.weapLayer);
     this.layer3.addChild(this.g3);
     this.app.stage.addChild(this.layer1, this.layer2, this.layer3);
+    await this.loadSprites();
+  }
+
+  /** Preload the WP-15 pack with nearest-neighbour sampling (crisp
+   *  pixels at any scale). Any failure leaves that name absent, and the
+   *  draw code falls back to greybox vectors for the category. */
+  private async loadSprites(): Promise<void> {
+    await Promise.all(SPRITE_NAMES.map(async (name) => {
+      try {
+        const t = await Assets.load<Texture>(`assets/sprites/${name}.png`);
+        t.source.scaleMode = "nearest";
+        this.tex.set(name, t);
+      } catch {
+        // Asset missing (e.g. the single-file build): greybox fallback.
+      }
+    }));
+    const floor = this.tex.get("tile_floor");
+    if (floor) {
+      this.floorTile = new TilingSprite({ texture: floor, width: 1280, height: 800 });
+      this.tileLayer.addChild(this.floorTile);
+    }
   }
 
   /** Full per-floor renderer reset (R restart / floor change): clears the
@@ -131,6 +212,10 @@ export class Renderer {
    *  pooled label Texts. Safe to call 50+ times: nothing here allocates a
    *  texture that outlives the call. */
   resetFloor(): void {
+    this.tilePool.reset();
+    this.propPool.reset();
+    this.charPool.reset();
+    this.weapPool.reset();
     this.decalStore.reset();
     this.ghosts = [];
     this.prevHp.clear();
@@ -163,6 +248,31 @@ export class Renderer {
       const t = this.labels[i];
       if (t) { t.x = ox + fw.x; t.y = oy + fw.y - 18; }
     });
+  }
+
+  /** WP-15: the equipped weapon sprite at the right-hand socket —
+   *  forward along aim, offset to the bearer's right, rotated to aim.
+   *  Melee swings add a fixed arc offset. Fists draw nothing. */
+  private drawHeldWeapon(
+    key: string, x: number, y: number, r: number, aim: number,
+    kind: WeaponKind, swing: number, used: Set<string>,
+  ): void {
+    if (kind === "fists") return;
+    const wt = this.tex.get(`weapon_${kind}`);
+    if (!wt) return;
+    const s = this.weapPool.obtain(key);
+    used.add(key);
+    s.texture = wt;
+    const ax = Math.cos(aim);
+    const ay = Math.sin(aim);
+    s.x = x + ax * (r * 0.55) - ay * (r * 0.38);
+    s.y = y + ay * (r * 0.55) + ax * (r * 0.38);
+    s.rotation = aim + swing;
+    const w = kind === "shotgun" || kind === "laser" ? 48 : 42;
+    s.width = w;
+    s.height = w / 2;
+    s.tint = 0xffffff;
+    s.alpha = 1;
   }
 
   onEvents(state: GameState): void {
@@ -205,60 +315,147 @@ export class Renderer {
     const oy = -this.camY;
 
     // ---------- Layer 1: floor, walls, doors, glass (palette-tinted) ----------
+    // WP-15: greyscale tile sprites tinted by the floor palette; every
+    // category falls back to the vector version if its texture is absent.
     const g = this.g1;
     g.clear();
     g.rect(0, 0, 1280, 800).fill(0x0d0b14);
-    g.rect(ox, oy, state.worldW, state.worldH).fill(pal.floor);
-    g.setStrokeStyle({ width: 1, color: pal.grid, alpha: 0.55 });
-    for (let x = 0; x <= state.worldW; x += 80) g.moveTo(ox + x, oy).lineTo(ox + x, oy + state.worldH).stroke();
-    for (let y = 0; y <= state.worldH; y += 80) g.moveTo(ox, oy + y).lineTo(ox + state.worldW, oy + y).stroke();
-    for (const w of state.walls) {
+    const usedTiles = new Set<string>();
+    if (this.floorTile) {
+      this.floorTile.x = ox;
+      this.floorTile.y = oy;
+      this.floorTile.width = state.worldW;
+      this.floorTile.height = state.worldH;
+      this.floorTile.tint = mixHex(pal.floor, 0xffffff, 0.38);
+    } else {
+      g.rect(ox, oy, state.worldW, state.worldH).fill(pal.floor);
+      g.setStrokeStyle({ width: 1, color: pal.grid, alpha: 0.55 });
+      for (let x = 0; x <= state.worldW; x += 80) g.moveTo(ox + x, oy).lineTo(ox + x, oy + state.worldH).stroke();
+      for (let y = 0; y <= state.worldH; y += 80) g.moveTo(ox, oy + y).lineTo(ox + state.worldW, oy + y).stroke();
+    }
+    const wallTex = this.tex.get("tile_wall");
+    const glassTex = this.tex.get("tile_glass");
+    state.walls.forEach((w, i) => {
       if (w.glass) {
-        if (w.broken) {
+        if (glassTex) {
+          const s = this.tilePool.obtain(`w${i}`);
+          usedTiles.add(`w${i}`);
+          s.texture = glassTex;
+          s.x = ox + w.x; s.y = oy + w.y; s.width = w.w; s.height = w.h;
+          s.tint = mixHex(pal.glass, 0xffffff, 0.25);
+          s.alpha = w.broken ? 0.13 : 0.55;
+        } else if (w.broken) {
           g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.1 });
         } else {
           g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.28 });
           g.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1, color: pal.glassEdge, alpha: 0.7 });
         }
+      } else if (wallTex) {
+        const s = this.tilePool.obtain(`w${i}`);
+        usedTiles.add(`w${i}`);
+        s.texture = wallTex;
+        s.x = ox + w.x; s.y = oy + w.y; s.width = w.w; s.height = w.h;
+        s.tint = mixHex(pal.wall, 0xffffff, 0.3);
+        s.alpha = 1;
+        g.rect(ox + w.x, oy + w.y, w.w, 3).fill(pal.wallTrim);
       } else {
         g.rect(ox + w.x, oy + w.y, w.w, w.h).fill(pal.wall);
         g.rect(ox + w.x, oy + w.y, w.w, 3).fill(pal.wallTrim);
       }
-    }
+    });
+    const doorTex = this.tex.get("tile_door");
     for (const d of state.doors) {
+      let dx = d.x; let dy = d.y; let dw = d.w; let dh = d.h;
       if (d.open) {
-        if (d.vertical) g.rect(ox + d.x, oy + d.y - d.h + 6, d.w, 6).fill(pal.door);
-        else g.rect(ox + d.x - d.w + 6, oy + d.y, 6, d.h).fill(pal.door);
+        if (d.vertical) { dy = d.y - d.h + 6; dh = 6; } else { dx = d.x - d.w + 6; dw = 6; }
+      }
+      if (doorTex) {
+        const s = this.tilePool.obtain(`d${d.id}`);
+        usedTiles.add(`d${d.id}`);
+        s.texture = doorTex;
+        s.x = ox + dx; s.y = oy + dy; s.width = dw; s.height = dh;
+        s.tint = mixHex(pal.door, 0xffffff, 0.25);
+        s.alpha = 1;
+      } else if (d.open) {
+        g.rect(ox + dx, oy + dy, dw, dh).fill(pal.door);
       } else {
         g.rect(ox + d.x, oy + d.y, d.w, d.h).fill(pal.door);
         g.rect(ox + d.x + 2, oy + d.y + 2, Math.max(1, d.w - 4), Math.max(1, d.h - 4)).stroke({ width: 1, color: pal.doorTrim });
       }
     }
+    this.tilePool.sweep(usedTiles);
 
     // ---------- Layer 2: corpses, props, actors (desaturated) ----------
     const g2 = this.g2;
     g2.clear();
     this.flashDraws = [];
+    const usedChars = new Set<string>();
+    const usedWeaps = new Set<string>();
+    const usedProps = new Set<string>();
+    // Subtle drop shadow under every living actor (WP-15 brief).
+    for (const e of state.enemies) {
+      if (e.state !== "dead") g2.ellipse(ox + e.x, oy + e.y + e.r * 0.55, e.r * 1.05, e.r * 0.5).fill({ color: 0x000000, alpha: 0.3 });
+    }
+    for (const pl of state.players) {
+      if (!pl.dead) g2.ellipse(ox + pl.x, oy + pl.y + pl.r * 0.55, pl.r * 1.05, pl.r * 0.5).fill({ color: 0x000000, alpha: 0.3 });
+    }
     // WP-07: the dead drop IMMEDIATELY into low-contrast dark greyscale —
     // and they live in Layer 2, so the crimson blood decal (Layer 3) always
     // renders on top of the body, never under it.
     for (const e of state.enemies) {
       if (e.state !== "dead") continue;
-      g2.circle(ox + e.x, oy + e.y, e.r).fill({ color: 0x232028, alpha: 0.92 });
-      g2.circle(ox + e.x, oy + e.y, e.r * 0.55).fill({ color: 0x333039, alpha: 0.6 });
+      const ct = this.tex.get(`char_${e.kind}`);
+      if (ct) {
+        const s = this.charPool.obtain(`e${e.id}`);
+        usedChars.add(`e${e.id}`);
+        s.texture = ct;
+        s.x = ox + e.x; s.y = oy + e.y; s.rotation = e.aim;
+        s.scale.set((e.r * 3.2) / ct.width);
+        s.tint = 0x3f3b47; // WP-07: the dead read dark against the floor
+        s.alpha = 0.92;
+      } else {
+        g2.circle(ox + e.x, oy + e.y, e.r).fill({ color: 0x232028, alpha: 0.92 });
+        g2.circle(ox + e.x, oy + e.y, e.r * 0.55).fill({ color: 0x333039, alpha: 0.6 });
+      }
     }
     // Floor weapons / thrown weapons (props). Pickups must READ as pickups
     // (playtest finding: they looked like decoration) — a pulsing gold ring
     // in the signal layer plus a name label, synced below.
     for (const fw of state.floorWeapons) {
-      const melee = fw.weapon.kind === "bat" || fw.weapon.kind === "knife" || fw.weapon.kind === "fists";
-      g2.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
+      const wt = fw.weapon.kind !== "fists" ? this.tex.get(`weapon_${fw.weapon.kind}`) : undefined;
+      if (wt) {
+        const s = this.propPool.obtain(`fw${fw.id}`);
+        usedProps.add(`fw${fw.id}`);
+        s.texture = wt;
+        s.anchor.set(0.5);
+        s.x = ox + fw.x; s.y = oy + fw.y;
+        s.rotation = (fw.id * 1.37) % Math.PI;
+        s.width = 44; s.height = 22;
+        s.tint = 0xffffff; s.alpha = 1;
+      } else {
+        const melee = fw.weapon.kind === "bat" || fw.weapon.kind === "knife" || fw.weapon.kind === "fists";
+        g2.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
+      }
       // (The pulsing ring is drawn in the Layer 3 section — anything drawn
       // into g3 before fx.clear() there is wiped. Learned the hard way:
       // the first version drew it here and it never reached the screen.)
     }
     this.syncLabels(state, ox, oy);
-    for (const t of state.thrown) g2.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xd8cfc0);
+    state.thrown.forEach((t, i) => {
+      const wt = this.tex.get(`weapon_${t.weapon.kind}`);
+      if (wt) {
+        const s = this.propPool.obtain(`th${i}`);
+        usedProps.add(`th${i}`);
+        s.texture = wt;
+        s.anchor.set(0.5);
+        s.x = ox + t.x; s.y = oy + t.y;
+        s.rotation = Math.atan2(t.vy, t.vx);
+        s.width = 40; s.height = 20;
+        s.tint = 0xffffff; s.alpha = 1;
+      } else {
+        g2.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xd8cfc0);
+      }
+    });
 
     // Enemies — silhouette-first (WP-13).
     for (const e of state.enemies) {
@@ -266,6 +463,32 @@ export class Renderer {
       const ex = ox + e.x;
       const ey = oy + e.y;
       const col = ENEMY_COLORS[e.kind] ?? 0xffffff;
+      // Hit-flash bookkeeping (shared by the sprite and vector paths).
+      const prevHp = this.prevHp.get(e.id);
+      if (prevHp !== undefined && e.hp < prevHp) this.flashTicks.set(e.id, 3);
+      this.prevHp.set(e.id, e.hp);
+      const fl = this.flashTicks.get(e.id) ?? 0;
+      if (fl > 0) {
+        this.flashDraws.push({ x: ex, y: ey, r: e.r }); // drawn in Layer 3 section
+        this.flashTicks.set(e.id, fl - 1);
+      }
+      // WP-15 sprite path: greyscale char art tinted by archetype color
+      // (stunned stays grey; the bright rim + stars remain Layer 3).
+      const ect = this.tex.get(`char_${e.kind}`);
+      if (ect) {
+        const s = this.charPool.obtain(`e${e.id}`);
+        usedChars.add(`e${e.id}`);
+        s.texture = ect;
+        s.x = ex; s.y = ey; s.rotation = e.aim;
+        s.scale.set((e.r * 3.2) / ect.width);
+        s.tint = e.state === "stunned" ? 0x8f8896 : col;
+        s.alpha = 1;
+        if (e.kind === "bruiser") {
+          for (let i = 0; i < e.hp; i++) g2.rect(ex - 12 + i * 9, ey - e.r - 16, 7, 4).fill(0xd8d3c8);
+        }
+        if (e.state !== "stunned") this.drawHeldWeapon(`e${e.id}`, ex, ey, e.r, e.aim, e.weapon.kind, 0, usedWeaps);
+        continue;
+      }
       if (e.state === "stunned") {
         // Crawling grey body in Layer 2; the bright rim + stars are Layer 3.
         g2.circle(ex, ey, e.r).fill(0x6b6472);
@@ -294,16 +517,6 @@ export class Renderer {
         g2.circle(ex, ey, e.r).fill(col);
       }
       g2.circle(ex, ey, e.r).stroke({ width: 2, color: 0x0d0b14, alpha: 0.6 });
-      // Hit flash: a white blink the tick an enemy loses HP (Bruiser chips
-      // were previously invisible in the greybox).
-      const prevHp = this.prevHp.get(e.id);
-      if (prevHp !== undefined && e.hp < prevHp) this.flashTicks.set(e.id, 3);
-      this.prevHp.set(e.id, e.hp);
-      const fl = this.flashTicks.get(e.id) ?? 0;
-      if (fl > 0) {
-        this.flashDraws.push({ x: ex, y: ey, r: e.r }); // drawn in Layer 3 section
-        this.flashTicks.set(e.id, fl - 1);
-      }
       // Weapon silhouette: length/thickness IS the archetype tell.
       const gunLen = e.kind === "marksman" ? e.r + 26 : e.kind === "shotgunner" ? e.r + 14 : e.kind === "rusher" ? e.r + 12 : e.r + 10;
       const gunW = e.kind === "shotgunner" || e.kind === "bruiser" ? 6 : e.kind === "rusher" ? 5 : 4;
@@ -330,6 +543,24 @@ export class Renderer {
       const isP2 = pl.id === 2;
       const bodyCol = pl.downed ? 0x8a8f9c : isP2 ? 0xa8ecdf : 0xf2f4f8;
       if (pl.dashTicks > 0 && !pl.downed) this.ghosts.push({ x: pl.x, y: pl.y, life: 10 });
+      const pct = this.tex.get("char_player");
+      if (pct) {
+        const s = this.charPool.obtain(`p${pl.id}`);
+        usedChars.add(`p${pl.id}`);
+        s.texture = pct;
+        s.x = px; s.y = py; s.rotation = pl.aim;
+        s.scale.set((pl.r * 3.2) / pct.width);
+        s.tint = bodyCol;
+        s.alpha = 1;
+        if (isP2) g2.poly([px - 5, py - 30, px + 5, py - 30, px, py - 23]).fill(0x2ee6a8);
+        if (!pl.downed) {
+          if (pl.swingTicks > 0) {
+            g2.moveTo(px, py).arc(px, py, 52, pl.aim - 0.9, pl.aim + 0.9).stroke({ width: 5, color: 0xd8d3c8, alpha: 0.9 });
+          }
+          this.drawHeldWeapon(`p${pl.id}`, px, py, pl.r, pl.aim, pl.weapon.kind, pl.swingTicks > 0 ? 0.8 : 0, usedWeaps);
+        }
+        continue;
+      }
       g2.circle(px, py, pl.r).fill(bodyCol);
       g2.circle(px, py, pl.r).stroke({ width: 2, color: 0x0d0b14 });
       // Mask crest: two small horns — a player silhouette is never an enemy's.
@@ -348,6 +579,11 @@ export class Renderer {
         }
       }
     }
+
+    // Park every pooled sprite that no entity claimed this frame.
+    this.charPool.sweep(usedChars);
+    this.weapPool.sweep(usedWeaps);
+    this.propPool.sweep(usedProps);
 
     // ---------- Layer 3: signal (UNFILTERED, full chroma) ----------
     const fx = this.g3;

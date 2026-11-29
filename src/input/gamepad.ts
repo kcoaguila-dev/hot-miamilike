@@ -28,7 +28,7 @@ export function pollAnyPadButton(): number | null {
   let hit: number | null = null;
   for (const gp of navigator.getGamepads()) {
     if (!gp) continue;
-    gp.buttons.forEach((btn, i) => {
+    normalizedButtons(gp).forEach((btn, i) => {
       now[i] = btn.pressed;
       if (btn.pressed && !(capturePrev[i] ?? false) && hit === null) hit = i;
     });
@@ -42,6 +42,45 @@ export interface PadLike {
   mapping: string;
   buttons: readonly { pressed: boolean; value: number }[];
   axes: readonly number[];
+}
+
+/**
+ * Raw Sony order, learned from Kazuo's own TV in the Contralike session
+ * (2026-11-29): a DualShock 4 over Bluetooth on stacks that report
+ * mapping "" uses 0=Square 1=Cross 2=Circle 3=Triangle — so the physical
+ * Cross lands on buttons[1], not buttons[0]. Without this, Cross
+ * (interact) silently does nothing on his TV. The table maps a
+ * STANDARD index to the raw button that carries it.
+ */
+export const SONY_RAW_BUTTON_MAP = [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 12, 13];
+
+export function isRawSonyPad(p: PadLike): boolean {
+  return p.mapping !== "standard" && /054c|wireless controller|dualshock|sony/i.test(p.id);
+}
+
+/** Read one button by STANDARD index, normalizing raw Sony pads. Analog
+ *  triggers on a raw Sony pad also report on axes 3/4, so either signal
+ *  counts (same defensive read as Contralike). */
+export function padButton(p: PadLike, index: number): { pressed: boolean; value: number } {
+  if (isRawSonyPad(p)) {
+    const raw = SONY_RAW_BUTTON_MAP[index] ?? index;
+    const b = p.buttons[raw];
+    const analog = index === 6 || index === 7
+      ? ((p.axes[index === 6 ? 3 : 4] ?? -1) + 1) / 2
+      : 0;
+    const value = Math.max(b?.value ?? 0, analog);
+    return { pressed: (b?.pressed ?? false) || value > 0.4, value };
+  }
+  const b = p.buttons[index];
+  return { pressed: b?.pressed ?? false, value: b?.value ?? 0 };
+}
+
+/** The whole button list in standard order, for frame()/capture use. */
+export function normalizedButtons(p: PadLike): { pressed: boolean; value: number }[] {
+  const count = p.buttons.length;
+  const out: { pressed: boolean; value: number }[] = [];
+  for (let i = 0; i < count; i++) out.push(padButton(p, i));
+  return out;
 }
 
 /** -1 = not a controller (remote-class device). Higher = better pad. */
@@ -113,7 +152,8 @@ abstract class TwinStickPad {
   frame(): InputFrame {
     const gp = this.manager.pad(this.slot);
     if (!gp) { this.anyPressed = false; return EMPTY_INPUT; }
-    const b = (i: number) => gp.buttons[i]?.pressed ?? false;
+    const norm = normalizedButtons(gp);
+    const b = (i: number) => norm[i]?.pressed ?? false;
     const edge = (i: number) => b(i) && !(this.prev[i] ?? false);
     const B = padConfig.binds;
     const DEAD = padConfig.deadzone;
@@ -123,7 +163,7 @@ abstract class TwinStickPad {
     const ry = gp.axes[3] ?? 0;
     this.aimActive = Math.hypot(rx, ry) > 0.35;
     if (this.aimActive) this.aimAngle = Math.atan2(ry, rx);
-    this.anyPressed = gp.buttons.some((x) => x.pressed);
+    this.anyPressed = norm.some((x) => x.pressed);
     const frame: InputFrame = {
       ...EMPTY_INPUT,
       moveX: Math.abs(lx) > DEAD ? lx : 0,
@@ -137,14 +177,14 @@ abstract class TwinStickPad {
       interactPressed: edge(B.interact),
       focusHeld: b(B.focus),
     };
-    this.prev = gp.buttons.map((x) => x.pressed);
+    this.prev = norm.map((x) => x.pressed);
     return frame;
   }
 
   consumeRestart(): boolean {
     const gp = this.manager.pad(this.slot);
     if (!gp) return false;
-    const now = gp.buttons[padConfig.binds.start]?.pressed ?? false;
+    const now = padButton(gp, padConfig.binds.start).pressed;
     const was = this.prev[padConfig.binds.start] ?? false;
     return now && !was;
   }
@@ -160,7 +200,7 @@ export class GamepadP1 extends TwinStickPad {
   consumeStart(): boolean {
     const gp = this.manager.pad(this.slot);
     if (!gp) return false;
-    const now = gp.buttons[padConfig.binds.start]?.pressed ?? false;
+    const now = padButton(gp, padConfig.binds.start).pressed;
     const hit = now && !this.prevStart;
     this.prevStart = now;
     return hit;

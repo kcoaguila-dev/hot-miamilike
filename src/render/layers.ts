@@ -57,3 +57,15 @@ export const PALETTES: Record<PaletteId, Palette> = {
     door: 0x8a6d3b, doorTrim: 0xc9a86a, glass: 0x9fd8e8, glassEdge: 0xd6f3fc,
   },
 };
+
+/** Mix two 0xRRGGBB colors (t in 0..1 toward b). Used to lift palette
+ *  colors into sprite tints: the greyscale WP-15 art multiplies by its
+ *  tint, so tints sit well above the raw palette values. */
+export function mixHex(a: number, b: number, t: number): number {
+  const ch = (shift: number) => {
+    const av = (a >> shift) & 0xff;
+    const bv = (b >> shift) & 0xff;
+    return Math.round(av + (bv - av) * t);
+  };
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}

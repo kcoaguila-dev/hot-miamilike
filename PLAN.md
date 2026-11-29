@@ -84,7 +84,13 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
 - A naive beeline bot stalls against partitions (1/5 kills on Floor 1 in a
   120 s soak, no deaths) — automated playtests need flow-field pathfinding
   toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
-- Sprites are vector greybox; PixelLab pass is Phase 4.
+- WP-15 DONE (2026-11-29): Kazuo's hand-made greyscale sprite pack
+  (18 PNGs in public/assets/sprites/) is integrated — tiles tinted by
+  the floor palette in Layer 1, characters + socketed weapons in
+  Layer 2 via leak-proof keyed sprite pools (tests/sprites.test.ts
+  gates pool reuse across 50 resets), greybox vectors remain as the
+  per-category fallback when a texture is absent (e.g. the
+  single-file build). The pack replaces the planned PixelLab pass.
 - Gamepad: BOTH players (twin-stick). Pads are capability-scored — a TV
   remote enumerating as a gamepad can never claim a slot (Kazuo's TV
   report, 2026-11-29); the best real pad becomes P1. The whole game
