@@ -4,96 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>VELVET TRIGGER</title>
-<style>
-  :root { --neon:#22d3ee; --pink:#f43f5e; --gold:#ffd166; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:#0d0b14; color:#e8e3d8; font-family:"Segoe UI", system-ui, sans-serif; overflow:hidden; }
-  #app { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
-  /* The whole game — canvas, HUD, overlays, touch controls — lives in a
-     fixed 1280x800 stage that is scaled to fit ANY screen (phone, laptop,
-     TV) with a small overscan margin. Everything inside is positioned
-     against the stage, never the viewport. */
-  #stage { position:relative; width:1280px; height:800px; flex:none; transform-origin:center center; background:#0d0b14; box-shadow:0 0 80px rgba(0,0,0,.8); overflow:hidden; }
-  #stage canvas { width:1280px; height:800px; display:block; cursor:none; }
-  #stage .overlay, #stage #hud, #stage #banner, #stage #prompt, #stage .stick, #stage .tbtn { position:absolute; }
-  #stage .vt-overlay { position:absolute; }
-  canvas { cursor:none; }
-  .overlay { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(10,8,18,.88); z-index:10; text-align:center; padding:20px; }
-  .hidden { display:none !important; }
-  h1.logo { font-size:64px; letter-spacing:6px; margin:0; color:var(--pink); text-shadow:0 0 24px rgba(244,63,94,.7), 0 0 60px rgba(34,211,238,.35); }
-  .tag { color:var(--neon); letter-spacing:3px; margin:6px 0 18px; font-size:14px; }
-  .masks { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin:10px 0 18px; }
-  .mask { width:200px; padding:14px; border:2px solid #3a3348; border-radius:10px; background:#17141f; cursor:pointer; text-align:left; }
-  .mask:hover, .mask.sel { border-color:var(--neon); box-shadow:0 0 14px rgba(34,211,238,.35); }
-  .mask b { font-size:19px; color:var(--gold); display:block; margin-bottom:5px; }
-  .mask span { font-size:12.5px; color:#b8b0c8; line-height:1.45; display:block; }
-  button.big { background:var(--pink); color:#fff; border:0; font-size:19px; letter-spacing:2px; padding:12px 42px; border-radius:8px; cursor:pointer; }
-  button.big:hover { filter:brightness(1.2); }
-  .controls { font-size:13px; color:#9d94b0; line-height:1.9; margin-top:16px; }
-  .controls b { color:#e8e3d8; }
-  #hud { position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; padding:10px 16px; z-index:5; pointer-events:none; font-size:15px; text-shadow:0 1px 3px #000; }
-  #hud .box { background:rgba(13,11,20,.72); border:1px solid #3a3348; border-radius:8px; padding:7px 12px; }
-  .bar { width:170px; height:9px; background:#2a2438; border-radius:5px; overflow:hidden; margin-top:4px; }
-  .bar > div { height:100%; background:var(--neon); transition:width .08s linear; }
-  .bar.combo > div { background:var(--gold); }
-  #banner { position:fixed; top:64px; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:30px; letter-spacing:4px; color:var(--gold); text-shadow:0 0 18px rgba(255,209,102,.6); }
-  #prompt { position:fixed; bottom:12%; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:19px; letter-spacing:2px; color:var(--gold); text-shadow:0 1px 4px #000, 0 0 14px rgba(255,209,102,.35); }
-  /* Touch controls — shown only on touch devices (body.touch), built for
-     landscape: left stick moves, right stick aims + fires, buttons right. */
-  #touch { display:none; }
-  body.touch #touch { display:block; }
-  .stick { position:fixed; bottom:26px; width:118px; height:118px; border-radius:50%; border:2px solid rgba(255,255,255,.28); background:rgba(10,10,24,.35); z-index:6; touch-action:none; }
-  .stick .knob { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; background:rgba(255,255,255,.30); pointer-events:none; }
-  #stick-move { left:22px; }
-  #stick-aim { right:22px; border-color:rgba(255,43,109,.45); }
-  #stick-aim .knob { background:rgba(255,43,109,.4); }
-  .tbtn { position:fixed; z-index:6; width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,.3); background:rgba(10,10,24,.45); color:#fff; font-family:inherit; font-size:11px; letter-spacing:1px; touch-action:none; }
-  .tbtn:active { background:rgba(255,43,109,.5); }
-  #btn-dash { right:158px; bottom:118px; }
-  #btn-focus { right:158px; bottom:44px; }
-  #btn-interact { right:88px; bottom:158px; }
-  #btn-throw { right:24px; bottom:158px; }
-  #btn-restart { right:158px; bottom:192px; width:46px; height:46px; }
-  /* Compact mode (small screens / heavy downscale): everything readable
-     and thumb-reachable. Toggled from fitStage by scale. */
-  body.compact #hud { font-size:19px; padding:12px 18px; }
-  body.compact #hud .box { padding:9px 14px; }
-  body.compact #banner { font-size:38px; }
-  body.compact #prompt { font-size:25px; bottom:15%; }
-  body.compact .stick { width:148px; height:148px; bottom:24px; }
-  body.compact .stick .knob { width:64px; height:64px; margin:-32px 0 0 -32px; }
-  body.compact #stick-move { left:24px; }
-  body.compact #stick-aim { right:24px; }
-  body.compact .tbtn { width:68px; height:68px; font-size:12px; }
-  body.compact #btn-dash { right:196px; bottom:44px; }
-  body.compact #btn-focus { right:196px; bottom:128px; }
-  body.compact #btn-interact { right:104px; bottom:190px; }
-  body.compact #btn-throw { right:24px; bottom:190px; }
-  body.compact #btn-restart { right:288px; bottom:44px; width:60px; height:60px; font-size:9px; }
-  #fs-btn { display:none; }
-  body.touch #fs-btn { display:inline-block; }
-  body.touch #touch-controls { display:block !important; }
-  body.touch #kb-controls { display:none; }
-  #rotate { display:none; }
-  @media (orientation: portrait) {
-    body.touch #rotate { display:flex; position:absolute; inset:0; z-index:30; background:rgba(5,5,16,.88); color:var(--cyan); align-items:center; justify-content:center; text-align:center; font-size:20px; letter-spacing:3px; padding:24px; }
-  }
-  body { touch-action:none; }
-  .settings { display:flex; gap:22px; flex-wrap:wrap; justify-content:center; font-size:13px; color:#b8b0c8; margin-top:14px; }
-  .settings label { display:flex; align-items:center; gap:6px; }
-  input[type=range] { width:90px; }
-  .summary { font-size:17px; line-height:2; }
-  .summary b { color:var(--gold); }
-  .dead { color:var(--pink); font-size:52px; letter-spacing:6px; margin:0; text-shadow:0 0 24px rgba(244,63,94,.8); }
-</style>
 </head>
 <body>
 <div id="app"></div>
 
 <div id="hud" class="hidden">
-  <div class="box"><span id="hud-floor">FLOOR 1</span> · <span id="hud-left">0 HOSTILES</span><div class="bar combo"><div id="hud-combo" style="width:0%"></div></div></div>
-  <div class="box" style="text-align:center"><div id="hud-score" style="font-size:19px">0</div><div id="hud-mult" style="color:var(--gold)">×1 CHAIN 0</div></div>
-  <div class="box" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div><div id="hud-p2" class="hidden" style="font-size:12px;color:#2ee6a8;margin-top:3px"></div></div>
+  <div class="box strip-l"><span id="hud-floor">FLOOR 1</span> · <span id="hud-left">0 HOSTILES</span><div class="bar combo"><div id="hud-combo" style="width:0%"></div></div></div>
+  <div class="box strip-c" style="text-align:center"><div id="hud-score" style="font-size:26px;font-weight:700">0</div><div id="hud-mult" style="color:var(--gold)">×1 CHAIN 0</div></div>
+  <div class="box strip-r" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div><div id="hud-p2" class="hidden" style="font-size:12px;color:#2ee6a8;margin-top:3px"></div></div>
 </div>
 <div id="banner"></div>
 <div id="prompt" class="hidden"></div>
@@ -113,28 +31,20 @@
   <div class="tag">ONE HIT. ONE BREACH. NO RELOAD.</div>
   <div style="font-size:14px;color:#b8b0c8">Choose your mask — it rewrites the rules of the contract.</div>
   <div class="masks" id="masks"></div>
-  <button class="big" id="start">START CONTRACT</button>
-  <button class="big" id="endless-start" style="background:#241a30;border-color:#6e2438;margin-left:10px">ENDLESS REMIX</button>
-  <button class="big" id="title-settings" style="background:#241a30;border-color:#6e2438;margin-left:10px">SETTINGS</button>
-  <button class="big" id="fs-btn" style="background:#241a30;border-color:#6e2438;margin-left:10px">FULLSCREEN</button>
-  <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="display:block;margin:12px auto 0;width:280px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:7px 10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
+  <div style="display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
+    <button class="big" id="start">START CONTRACT</button>
+    <button class="big" id="endless-start" style="background:#241a30;border-color:#6e2438">ENDLESS REMIX</button>
+    <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="width:230px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
+    <button class="big" id="title-settings" style="background:#241a30;border-color:#6e2438">SETTINGS</button>
+    <button class="big" id="fs-btn" style="background:#241a30;border-color:#6e2438">FULLSCREEN</button>
+  </div>
   <div class="controls" id="touch-controls" style="display:none">
     <b>LEFT STICK</b> move · <b>RIGHT STICK</b> aim — the dashed line shows where you're aiming; push the stick far to <b>FIRE</b><br/>
     <b>KICK</b> door kick / execute / pick up · <b>DASH</b> phase dash · <b>FOCUS</b> (hold) slow-mo · <b>THROW</b> throw weapon · <b>RESTART</b> retry the floor<br/>
     <b>2P LOCAL CO-OP</b> — a second player taps in with another touch or a gamepad.
   </div>
   <div class="controls" id="kb-controls">
-    <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>
-    <b>2P LOCAL CO-OP</b> — press <b>J</b> or any gamepad button to drop in. P2: <b>Arrows</b> + <b>,</b> fire · <b>.</b> dash · <b>/</b> throw · <b>M</b> interact · <b>N</b> focus, or a gamepad (twin-stick, RT fire). Downed partners bleed out in 10s — stand close to revive.<br/>
-    <b>Space</b> Phase Dash (i-frames, resets on melee kill) · <b>Shift</b> Reflex Focus (slow-mo, refills on kills)<br/>
-    <b>E</b> Door Kick / Execute / Pick up · <b>R</b> instant restart · <b>Esc</b> pause<br/>
-    <b>GAMEPAD</b> — left stick move · right stick aim · <b>R2</b> fire · <b>Cross</b> kick / execute / pick up · <b>Circle</b> dash · <b>Square</b> throw · <b>L2</b> focus · <b>Options</b> pause. Every key and pad button is remappable in <b>SETTINGS</b>.
-  </div>
-  <div class="settings">
-    <label>Screen shake <input type="range" id="set-shake" min="0" max="100" value="80"></label>
-    <label><input type="checkbox" id="set-sway" checked> Camera sway</label>
-    <label>Music <input type="range" id="set-music" min="0" max="100" value="50"></label>
-    <label>SFX <input type="range" id="set-sfx" min="0" max="100" value="80"></label>
+    <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire · <b>RMB</b> throw · <b>E</b> kick / execute / pick up · <b>Space</b> dash · <b>Shift</b> focus · <b>R</b> restart · <b>Esc</b> pause · <b>J</b> P2 drop-in — every key &amp; pad button remaps in <b>SETTINGS</b>.
   </div>
 </div>
 
@@ -169,7 +79,7 @@
   <p class="dead">FLATLINED</p>
   <div class="controls" id="dead-hint"><b>R</b> — restart the floor. The track keeps playing.</div>
   <div class="controls" id="dead-hint-run" style="display:none"><b>ENTER</b> — restart the whole Endless run.</div>
-  <div id="replay-out" title="Click to copy the full replay string" style="max-width:560px;max-height:68px;overflow:hidden;word-break:break-all;font-size:9px;line-height:1.45;color:#8fd0ff;background:rgba(10,6,14,.6);padding:6px 8px;margin-top:10px;user-select:all;cursor:pointer"></div>
+  <button class="big" id="replay-copy" style="background:#241a30;border:1px solid #6e2438;font-size:14px;padding:9px 22px;margin-top:12px">COPY REPLAY</button>
 </div>
 
 <div id="clear" class="overlay hidden">

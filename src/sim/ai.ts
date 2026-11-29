@@ -18,7 +18,10 @@ export const ENEMY_HP: Record<EnemyKind, number> = {
   rusher: 1, grunt: 1, shotgunner: 1, marksman: 1, flanker: 1, bruiser: 3,
 };
 const REACTION: Record<EnemyKind, number> = {
-  rusher: 7, grunt: 11, shotgunner: 11, marksman: 10, flanker: 9, bruiser: 13,
+  // Fairness window ~0.28-0.33s (17-20 ticks at 60Hz) for ranged kinds:
+  // Kazuo's playtest call — lethality comes from damage and density,
+  // never from sub-human reaction times.
+  rusher: 11, grunt: 17, shotgunner: 18, marksman: 16, flanker: 15, bruiser: 19,
 };
 export function solidBoxes(state: GameState, forSight: boolean): Aabb[] {
   const boxes: Aabb[] = [];
@@ -230,17 +233,44 @@ export function stepEnemies(state: GameState, scale: number): void {
         break;
       }
       case "grunt": {
+        if (e.disarmed || e.weapon.kind === "fists") {
+          // Melee fallback: disarmed, or the gun ran dry and was dropped
+          // (enemyShoot) — charge the player like the disarmed bruiser
+          // instead of standing idle. Contact hit mirrors the bruiser
+          // pattern (the sim contact loop skips disarmed enemies).
+          moveToward(state, e, p.x, p.y, ENEMY_SPEED[e.kind] * 1.2 * scale, boxes, flow);
+          if (d < e.r + p.r + 4) hurtPlayer(state, p);
+          break;
+        }
         if (d > 250) moveToward(state, e, p.x, p.y, ENEMY_SPEED.grunt * scale, boxes, flow);
         else if (d < 150) moveToward(state, e, e.x - (p.x - e.x), e.y - (p.y - e.y), ENEMY_SPEED.grunt * 0.7 * scale, boxes, flow);
         if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 24);
         break;
       }
       case "shotgunner": {
+        if (e.disarmed || e.weapon.kind === "fists") {
+          // Melee fallback: disarmed, or the gun ran dry and was dropped
+          // (enemyShoot) — charge the player like the disarmed bruiser
+          // instead of standing idle. Contact hit mirrors the bruiser
+          // pattern (the sim contact loop skips disarmed enemies).
+          moveToward(state, e, p.x, p.y, ENEMY_SPEED[e.kind] * 1.2 * scale, boxes, flow);
+          if (d < e.r + p.r + 4) hurtPlayer(state, p);
+          break;
+        }
         if (d > 175) moveToward(state, e, p.x, p.y, ENEMY_SPEED.shotgunner * scale, boxes, flow);
         if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 46);
         break;
       }
       case "marksman": {
+        if (e.disarmed || e.weapon.kind === "fists") {
+          // Melee fallback: disarmed, or the gun ran dry and was dropped
+          // (enemyShoot) — charge the player like the disarmed bruiser
+          // instead of standing idle. Contact hit mirrors the bruiser
+          // pattern (the sim contact loop skips disarmed enemies).
+          moveToward(state, e, p.x, p.y, ENEMY_SPEED[e.kind] * 1.2 * scale, boxes, flow);
+          if (d < e.r + p.r + 4) hurtPlayer(state, p);
+          break;
+        }
         if (sees && !e.disarmed) {
           if (e.laserTicks === 0 && e.fireCooldown <= 0) e.laserTicks = LASER_TELEGRAPH;
           if (e.laserTicks > 0) {
@@ -264,6 +294,15 @@ export function stepEnemies(state: GameState, scale: number): void {
         break;
       }
       case "flanker": {
+        if (e.disarmed || e.weapon.kind === "fists") {
+          // Melee fallback: disarmed, or the gun ran dry and was dropped
+          // (enemyShoot) — charge the player like the disarmed bruiser
+          // instead of standing idle. Contact hit mirrors the bruiser
+          // pattern (the sim contact loop skips disarmed enemies).
+          moveToward(state, e, p.x, p.y, ENEMY_SPEED[e.kind] * 1.2 * scale, boxes, flow);
+          if (d < e.r + p.r + 4) hurtPlayer(state, p);
+          break;
+        }
         // Anti-camper: if the player camps one anchor, the flanker speeds up
         // and beelines; otherwise it arcs in from the side.
         const camping = p.campTicks > 180;

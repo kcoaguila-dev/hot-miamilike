@@ -9,7 +9,7 @@
 // Enemy archetypes read by SILHOUETTE, not jacket color (WP-13): shoulder
 // pads on the Bruiser, long barrel + visor on the Marksman, hood on the
 // Flanker, slim frame + bat on the Rusher.
-import { Application, Assets, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, TilingSprite } from "pixi.js";
+import { Application, Assets, ColorMatrixFilter, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from "pixi.js";
 import type { GameState, WeaponKind } from "../sim/types.js";
 import { buildFlowField, SIGHT_RANGE } from "../sim/ai.js";
 import { LAYER_FILTERS, mixHex, PALETTES } from "./layers.js";
@@ -204,7 +204,15 @@ export class Renderer {
     }));
     const floor = this.tex.get("tile_floor");
     if (floor) {
-      this.floorTile = new TilingSprite({ texture: floor, width: 1280, height: 800 });
+      // Trim the frame 3px inward on every side: the source tile's dark
+      // edge pixels tiled into a harsh black waffle grid (readability
+      // pass) — the trimmed frame keeps the worn centre, drops the grid.
+      const src = floor.source;
+      const trimmed = new Texture({
+        source: src,
+        frame: new Rectangle(3, 3, Math.max(1, src.width - 6), Math.max(1, src.height - 6)),
+      });
+      this.floorTile = new TilingSprite({ texture: trimmed, width: 1280, height: 800 });
       this.tileLayer.addChild(this.floorTile);
     }
   }
@@ -309,13 +317,18 @@ export class Renderer {
     const maxY = Math.max(0, state.worldH - 800);
     this.camX = Math.min(Math.max(this.camX, 0), maxX);
     this.camY = Math.min(Math.max(this.camY, 0), maxY);
+    // Shake is a LOCAL render offset only: camX/camY stay clean, so
+    // screen shake can never shift mouse-to-world aim or break the
+    // world clamp (bug patch — shake used to accumulate into the camera).
+    let shakeX = 0;
+    let shakeY = 0;
     if (this.shake > 0.2) {
-      this.camX += Math.sin(state.tick * 39.7) * this.shake * this.shakeIntensity * 0.5;
-      this.camY += Math.cos(state.tick * 47.3) * this.shake * this.shakeIntensity * 0.5;
+      shakeX = Math.sin(state.tick * 39.7) * this.shake * this.shakeIntensity * 0.5;
+      shakeY = Math.cos(state.tick * 47.3) * this.shake * this.shakeIntensity * 0.5;
       this.shake *= 0.82;
     } else this.shake = 0;
-    const ox = -this.camX;
-    const oy = -this.camY;
+    const ox = -this.camX + shakeX;
+    const oy = -this.camY + shakeY;
 
     // ---------- Layer 1: floor, walls, doors, glass (palette-tinted) ----------
     // WP-15: greyscale tile sprites tinted by the floor palette; every
@@ -484,7 +497,7 @@ export class Renderer {
         s.texture = ect;
         s.x = ex; s.y = ey; s.rotation = e.aim;
         s.scale.set((e.r * 3.2) / ect.width);
-        s.tint = e.state === "stunned" ? 0x8f8896 : col;
+        s.tint = e.state === "stunned" ? 0x8f8896 : mixHex(col, 0xffffff, 0.35);
         s.alpha = 1;
         if (e.kind === "bruiser") {
           for (let i = 0; i < e.hp; i++) g2.rect(ex - 12 + i * 9, ey - e.r - 16, 7, 4).fill(0xd8d3c8);
@@ -553,7 +566,7 @@ export class Renderer {
         s.texture = pct;
         s.x = px; s.y = py; s.rotation = pl.aim;
         s.scale.set((pl.r * 3.2) / pct.width);
-        s.tint = bodyCol;
+        s.tint = mixHex(bodyCol, 0xffffff, 0.35);
         s.alpha = 1;
         if (isP2) g2.poly([px - 5, py - 30, px + 5, py - 30, px, py - 23]).fill(0x2ee6a8);
         if (!pl.downed) {

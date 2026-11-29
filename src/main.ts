@@ -7,7 +7,7 @@ import { GamepadP1, GamepadP2, PadManager, padConfig, pollAnyPadButton } from ".
 import { Renderer } from "./render/renderer.js";
 import { addPlayer, createFloorStateFromDef, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { generateEndlessFloor } from "./sim/endless.js";
-import { encodeReplay, quantizeFrame, type ReplayRecord } from "./sim/replay.js";
+import { dequantizeFrame, encodeReplay, quantizeFrame, type ReplayRecord } from "./sim/replay.js";
 import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
 import { Hud } from "./ui/hud.js";
@@ -106,10 +106,6 @@ function applySettings(): void {
 function syncSettingsUi(): void {
   const setVal = (id: string, v: string) => { const el = $(id) as HTMLInputElement | null; if (el) el.value = v; };
   const setChk = (id: string, v: boolean) => { const el = $(id) as HTMLInputElement | null; if (el) el.checked = v; };
-  setVal("set-shake", String(Math.round(settings.shake * 100)));
-  setChk("set-sway", settings.sway);
-  setVal("set-music", String(Math.round(settings.music * 100)));
-  setVal("set-sfx", String(Math.round(settings.sfx * 100)));
   setChk("vt-sway", settings.sway);
   setVal("vt-shake", String(Math.round(settings.shake * 100)));
   setChk("vt-outline", settings.bulletOutline);
@@ -132,20 +128,6 @@ function syncSettingsUi(): void {
   if (dh) dh.innerHTML = `<b>${codeLabel(settings.binds.restart)}</b> — restart the floor. The track keeps playing.`;
 }
 
-/** Title-screen quick settings write into the same central Settings. */
-let titleWired = false;
-function wireTitleSettings(): void {
-  if (titleWired) return;
-  titleWired = true;
-  const on = (id: string, fn: (el: HTMLInputElement) => void) => {
-    const el = $(id) as HTMLInputElement | null;
-    if (el) el.addEventListener("input", () => { fn(el); applySettings(); });
-  };
-  on("set-shake", (el) => { settings.shake = Number(el.value) / 100; });
-  on("set-sway", (el) => { settings.sway = el.checked; });
-  on("set-music", (el) => { settings.music = Number(el.value) / 100; });
-  on("set-sfx", (el) => { settings.sfx = Number(el.value) / 100; });
-}
 
 /** Pause-panel settings + key rebinding (click a key, press the new one;
  *  conflicts swap, Escape cancels). */
@@ -204,7 +186,6 @@ function wirePauseSettings(): void {
   if (ra) ra.onclick = () => {
     Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
     noteBinds("All settings reset to defaults.");
-    wireTitleSettings();
   wirePauseSettings();
   applySettings();
   };
@@ -278,7 +259,6 @@ function listenForBind(action: BindAction, btn: HTMLButtonElement): void {
     noteBinds(conflict
       ? `${codeLabel(e.code)} was ${BIND_LABELS[conflict]} — bindings swapped.`
       : `${BIND_LABELS[action]} → ${codeLabel(e.code)}.`);
-    wireTitleSettings();
   wirePauseSettings();
   applySettings();
   };
@@ -290,7 +270,7 @@ function startFloor(floorIndex: number, carryScore: number, deaths: number): voi
   beginRecording();
   floorSnap = takeSnapshot(state);
   renderer.resetFloor();
-  $("hud").classList.remove("hidden");
+  $("hud").classList.remove("hidden", "faded");
   $("clear").classList.add("hidden");
   $("dead").classList.add("hidden");
   showBanner(FLOORS[floorIndex]!.name.toUpperCase());
@@ -303,7 +283,6 @@ function showBanner(text: string): void {
 }
 
 $("title-settings").onclick = () => {
-  wireTitleSettings();
   wirePauseSettings();
   syncSettingsUi();
   $("vt-panel-title").textContent = "SETTINGS";
@@ -336,7 +315,6 @@ function updatePadStatus(): void {
 $("start").onclick = () => {
   endlessRun = null;
   audio.init();
-  wireTitleSettings();
   wirePauseSettings();
   applySettings();
   audio.startMusic();
@@ -346,7 +324,6 @@ $("start").onclick = () => {
 };
 $("endless-start").onclick = () => {
   audio.init();
-  wireTitleSettings();
   wirePauseSettings();
   applySettings();
   audio.startMusic();
@@ -355,13 +332,15 @@ $("endless-start").onclick = () => {
   startEndless(Number.isFinite(seed) ? seed : 1987);
 };
 $("resume").onclick = () => { paused = false; $("pause").classList.add("hidden"); };
-$("replay-out").onclick = () => {
+$("replay-copy").onclick = () => {
   const text = currentReplayText();
-  if (!text.startsWith("VT1.")) return;
-  void navigator.clipboard?.writeText(text).then(() => {
-    const ro = $("replay-out");
-    ro.textContent = "REPLAY COPIED TO CLIPBOARD — " + text.slice(0, 60) + "…";
-  });
+  const btn = $("replay-copy") as HTMLButtonElement;
+  if (!text.startsWith("VT1.")) { btn.textContent = "NO EXACT REPLAY"; }
+  else {
+    void navigator.clipboard?.writeText(text);
+    btn.textContent = "COPIED";
+  }
+  window.setTimeout(() => { btn.textContent = "COPY REPLAY"; }, 1500);
 };
 $("next").onclick = () => advance();
 
@@ -434,6 +413,7 @@ function restartFloor(): void {
   state.deaths = deaths;
   renderer.resetFloor();
   $("dead").classList.add("hidden");
+  $("hud").classList.remove("faded");
 }
 
 function handleEvents(): void {
@@ -451,8 +431,7 @@ function handleEvents(): void {
       case "playerDead": {
         audio.death();
         $("dead").classList.remove("hidden");
-        const ro = $("replay-out");
-        if (ro) ro.textContent = currentReplayText();
+        $("hud").classList.add("faded");
         const dh = $("dead-hint-run");
         if (dh) dh.style.display = endlessRun ? "" : "none";
         break;
@@ -468,6 +447,7 @@ function handleEvents(): void {
 }
 
 function showClear(): void {
+  $("hud").classList.add("faded");
   const final = state.phase === "contractClear";
   $("clear-title").textContent = final ? "CONTRACT COMPLETE" : "FLOOR CLEAR";
   const grade = gradeFor(state.combo.score, state.deaths, state.timeTicks);
@@ -513,7 +493,6 @@ async function boot(): Promise<void> {
   if (window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) {
     document.body.classList.add("touch");
   }
-  wireTitleSettings();
   wirePauseSettings();
   applySettings();
 
@@ -531,7 +510,7 @@ async function boot(): Promise<void> {
       if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) { paused = true; $("vt-panel-title").textContent = "PAUSED"; $("vt-panel-sub").textContent = "THE MUSIC NEVER STOPPED."; syncSettingsUi(); $("pause").classList.remove("hidden"); }
       if (state.phase === "dead" && endlessRun && input.consumeRunRestart()) startEndless(endlessRun.seed);
       else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart() || pad1.consumeStart())) restartFloor();
-      else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
+      else if (state.phase === "playing" && input.consumeRestart()) restartFloor();
       if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
 
       if (hitstop > 0) {
@@ -551,7 +530,10 @@ async function boot(): Promise<void> {
           tryJoin();
           padManager.refresh();
           const f2 = pad2.connected ? pad2.frame() : input.frame2();
-          const f1 = mergeP1(input.frame(aim), pad1.connected ? pad1.frame() : null);
+          // Quantize+dequantize P1's frame BEFORE stepping: replays store
+          // quantized frames, so the live run must execute the dequantized
+          // aim too, or live and replay diverge (bug patch).
+          const f1 = dequantizeFrame(quantizeFrame(mergeP1(input.frame(aim), pad1.connected ? pad1.frame() : null)));
           step(state, f1, f2);
           if (state.phase === "playing" || rec) recordTick(f1, f2, state.players.length > 1);
           handleEvents();

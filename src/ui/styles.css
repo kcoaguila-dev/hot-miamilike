@@ -1,7 +1,8 @@
-/* Velvet Trigger — UI module styles. Every class is .vt-* prefixed so the
-   module can never collide with the legacy inline styles in index.html.
-   Redline Noir: near-black plum surfaces, bone text, crimson + gold
-   accents, hard 1px borders, no translucency over gameplay text. */
+/* Velvet Trigger — ALL UI styles live here (unified 2026-11-29; the
+   index.html inline <style> block was folded in). Redline Noir: sharp
+   edges (0-2px radius), near-black plum surfaces, bone #F2EAD8 text,
+   crimson + gold + neon accents, tabular numerals. .vt-* classes are
+   the settings-panel module; the rest styles the stage/HUD/overlays. */
 
 .vt-overlay {
   position: fixed;
@@ -148,3 +149,87 @@
   margin-top: 10px;
   min-height: 15px;
 }
+
+/* ---- Stage, HUD, overlays, touch (folded from index.html) ---- */
+  :root { --neon:#22d3ee; --pink:#f43f5e; --gold:#ffd166; --bone:#f2ead8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0d0b14; color:var(--bone); font-family:"Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  #app { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  /* The whole game — canvas, HUD, overlays, touch controls — lives in a
+     fixed 1280x800 stage that is scaled to fit ANY screen (phone, laptop,
+     TV) with a small overscan margin. Everything inside is positioned
+     against the stage, never the viewport. */
+  #stage { position:relative; width:1280px; height:800px; flex:none; transform-origin:center center; background:#0d0b14; box-shadow:0 0 80px rgba(0,0,0,.8); overflow:hidden; }
+  #stage canvas { width:1280px; height:800px; display:block; cursor:none; }
+  #stage .overlay, #stage #hud, #stage #banner, #stage #prompt, #stage .stick, #stage .tbtn { position:absolute; }
+  #stage .vt-overlay { position:absolute; }
+  canvas { cursor:none; }
+  .overlay { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(10,8,18,.88); z-index:10; text-align:center; padding:20px; }
+  .hidden { display:none !important; }
+  h1.logo { font-size:64px; letter-spacing:6px; margin:0; color:var(--pink); text-shadow:0 0 24px rgba(244,63,94,.7), 0 0 60px rgba(34,211,238,.35); }
+  .tag { color:var(--neon); letter-spacing:3px; margin:6px 0 18px; font-size:14px; }
+  .masks { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin:10px 0 18px; }
+  .mask { width:200px; padding:14px; border:2px solid #3a3348; border-radius:2px; background:#17141f; cursor:pointer; text-align:left; }
+  .mask:hover, .mask.sel { border-color:var(--neon); box-shadow:0 0 14px rgba(34,211,238,.35); }
+  .mask b { font-size:19px; color:var(--gold); display:block; margin-bottom:5px; }
+  .mask span { font-size:12.5px; color:#b8b0c8; line-height:1.45; display:block; }
+  button.big { background:var(--pink); color:#fff; border:0; font-size:19px; letter-spacing:2px; padding:12px 42px; border-radius:2px; cursor:pointer; }
+  button.big:hover { filter:brightness(1.2); }
+  .controls { font-size:13px; color:#9d94b0; line-height:1.9; margin-top:16px; }
+  .controls b { color:var(--bone); }
+  #hud { position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; padding:10px 16px; z-index:5; pointer-events:none; font-size:15px; text-shadow:0 1px 3px #000; }
+  #hud { transition:opacity .25s; font-variant-numeric:tabular-nums; }
+  #hud.faded { opacity:.2; }
+  #hud .box { padding:8px 14px 10px; background:linear-gradient(180deg, rgba(13,11,20,.68), rgba(13,11,20,0)); border-top:2px solid var(--neon); }
+  #hud .strip-c { border-top-color:var(--gold); }
+  #hud-weapon { font-weight:700; letter-spacing:1px; }
+  .summary { font-variant-numeric:tabular-nums; }
+  .bar { width:170px; height:9px; background:#2a2438; border-radius:0; overflow:hidden; margin-top:4px; }
+  .bar > div { height:100%; background:var(--neon); transition:width .08s linear; }
+  .bar.combo > div { background:var(--gold); }
+  #banner { position:fixed; top:64px; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:30px; letter-spacing:4px; color:var(--gold); text-shadow:0 0 18px rgba(255,209,102,.6); }
+  #prompt { position:fixed; bottom:12%; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:19px; letter-spacing:2px; color:var(--gold); text-shadow:0 1px 4px #000, 0 0 14px rgba(255,209,102,.35); }
+  /* Touch controls — shown only on touch devices (body.touch), built for
+     landscape: left stick moves, right stick aims + fires, buttons right. */
+  #touch { display:none; }
+  body.touch #touch { display:block; }
+  .stick { position:fixed; bottom:26px; width:118px; height:118px; border-radius:50%; border:2px solid rgba(255,255,255,.28); background:rgba(10,10,24,.35); z-index:6; touch-action:none; }
+  .stick .knob { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; background:rgba(255,255,255,.30); pointer-events:none; }
+  #stick-move { left:22px; }
+  #stick-aim { right:22px; border-color:rgba(255,43,109,.45); }
+  #stick-aim .knob { background:rgba(255,43,109,.4); }
+  .tbtn { position:fixed; z-index:6; width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,.3); background:rgba(10,10,24,.45); color:#fff; font-family:inherit; font-size:11px; letter-spacing:1px; touch-action:none; }
+  .tbtn:active { background:rgba(255,43,109,.5); }
+  #btn-dash { right:158px; bottom:118px; }
+  #btn-focus { right:158px; bottom:44px; }
+  #btn-interact { right:88px; bottom:158px; }
+  #btn-throw { right:24px; bottom:158px; }
+  #btn-restart { right:158px; bottom:192px; width:46px; height:46px; }
+  /* Compact mode (small screens / heavy downscale): everything readable
+     and thumb-reachable. Toggled from fitStage by scale. */
+  body.compact #hud { font-size:19px; padding:12px 18px; }
+  body.compact #hud .box { padding:9px 14px; }
+  body.compact #banner { font-size:38px; }
+  body.compact #prompt { font-size:25px; bottom:15%; }
+  body.compact .stick { width:148px; height:148px; bottom:24px; }
+  body.compact .stick .knob { width:64px; height:64px; margin:-32px 0 0 -32px; }
+  body.compact #stick-move { left:24px; }
+  body.compact #stick-aim { right:24px; }
+  body.compact .tbtn { width:68px; height:68px; font-size:12px; }
+  body.compact #btn-dash { right:196px; bottom:44px; }
+  body.compact #btn-focus { right:196px; bottom:128px; }
+  body.compact #btn-interact { right:104px; bottom:190px; }
+  body.compact #btn-throw { right:24px; bottom:190px; }
+  body.compact #btn-restart { right:288px; bottom:44px; width:60px; height:60px; font-size:9px; }
+  #fs-btn { display:none; }
+  body.touch #fs-btn { display:inline-block; }
+  body.touch #touch-controls { display:block !important; }
+  body.touch #kb-controls { display:none; }
+  #rotate { display:none; }
+  @media (orientation: portrait) {
+    body.touch #rotate { display:flex; position:absolute; inset:0; z-index:30; background:rgba(5,5,16,.88); color:var(--neon); align-items:center; justify-content:center; text-align:center; font-size:20px; letter-spacing:3px; padding:24px; }
+  }
+  body { touch-action:none; }
+  .summary { font-size:17px; line-height:2; }
+  .summary b { color:var(--gold); }
+  .dead { color:var(--pink); font-size:52px; letter-spacing:6px; margin:0; text-shadow:0 0 24px rgba(244,63,94,.8); }

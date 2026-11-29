@@ -81,3 +81,34 @@ describe("enemy AI quality: flow-field routing + last-seen hunting", () => {
     expect(gaveUp).toBe(true);
   });
 });
+
+describe("enemy ammo: no softlock at 0 rounds (playtest regression)", () => {
+  it("a grunt empties its pistol, drops it, and keeps attacking in melee", () => {
+    const s = createGame("viper", 7, 0);
+    const g = s.enemies.find((e) => e.kind === "grunt")!;
+    s.enemies = [g];
+    // Open ground in the spawn room, 220px east of the player, alert.
+    g.x = s.player.x + 220;
+    g.y = s.player.y;
+    g.state = "alert";
+    g.reactionTicks = 0;
+    let shots = 0;
+    let wentFists = false;
+    let minDistAfterFists = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 1500; i++) {
+      s.player.iframes = 999; // survive the barrage: we are testing the GRUNT
+      step(s, EMPTY_INPUT);
+      shots += s.events.filter((ev) => ev.type === "shot" && !ev.friendly).length;
+      if (g.weapon.kind === "fists") {
+        wentFists = true;
+        minDistAfterFists = Math.min(minDistAfterFists, dist(g.x, g.y, s.player.x, s.player.y));
+      }
+      if (s.player.dead) break;
+    }
+    expect(shots).toBeGreaterThanOrEqual(6); // the full pistol magazine
+    expect(wentFists).toBe(true); // the empty gun was dropped, not held forever
+    // ...and it CHARGED: it closed most of the 220px gap (contact would
+    // kill a player without i-frames — see the bruiser pattern in ai.ts).
+    expect(minDistAfterFists).toBeLessThan(80);
+  });
+});

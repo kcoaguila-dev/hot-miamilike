@@ -47,12 +47,11 @@ export const FLOORS: FloorDef[] = [
       { kind: "grunt", x: 1000, y: 200 },
       { kind: "shotgunner", x: 760, y: 120 },
       { kind: "rusher", x: 520, y: 90 },
-      // Difficulty pass additions: crossfire on the spawn room's east half
-      // (kept >540px from spawn — the first placement at x620 had clean LOS
-      // to the spawn point and spawn-killed the player; verified by the
-      // 2026-11-29 browser playtest) and a second angle on the top-left room.
-      { kind: "grunt", x: 800, y: 700 },
-      { kind: "flanker", x: 180, y: 300 },
+      // Onboarding roster (2026-11-29 pacing pass): exactly 5 hostiles —
+      // Room 1 teaches bat + Rusher, Room 2 teaches Door Kick + Pistol,
+      // Room 3 introduces the Shotgunner. The difficulty-pass crossfire
+      // grunt (800,700) and second-angle flanker (180,300) were removed;
+      // Floors 2 and 3 keep the full pressure.
     ],
     weapons: [
       { kind: "bat", x: 210, y: 700 },

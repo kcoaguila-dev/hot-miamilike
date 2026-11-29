@@ -143,7 +143,17 @@ export function handleInteract(state: GameState, p: Player): void {
 }
 export function enemyShoot(state: GameState, e: Enemy, cooldown: number): void {
   const def = WEAPONS[e.weapon.kind];
-  if (e.weapon.ammo === 0) { e.fireCooldown = 30; return; }
+  if (e.weapon.ammo === 0) {
+    // Empty gun: drop it and go fists — a ranged enemy must NEVER
+    // softlock at 0 ammo (playtest bug: a grunt stood idle forever
+    // after its 6 shots). The AI charges in melee from here (ai.ts).
+    // The dropped gun is EMPTY, so player scarcity is untouched:
+    // picked up, it is a throwing weapon, per the no-reload design.
+    state.floorWeapons.push({ id: state.nextId++, x: e.x + 10, y: e.y + 6, weapon: { ...e.weapon } });
+    e.weapon = held("fists");
+    e.fireCooldown = 30;
+    return;
+  }
   if (e.weapon.ammo > 0) e.weapon.ammo -= 1;
   e.fireCooldown = cooldown + Math.floor(nextRange(state.rng, 0, 14));
   for (let i = 0; i < Math.max(1, def.pellets); i++) {
