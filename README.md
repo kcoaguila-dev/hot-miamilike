@@ -13,6 +13,14 @@ only unrelated romance novels and songs. Runner-up checked and also free:
 
 ## Play
 
+**▶ Play in your browser: https://kcoaguila-dev.github.io/hot-miamilike/**
+
+No install needed — the live build auto-deploys from `main` on every push.
+Solo, 2P local co-op (press **J** or any gamepad button to drop in), and
+Endless Remix with shareable replay strings.
+
+Run it locally instead:
+
 ```bash
 npm install
 npm run dev    # http://127.0.0.1:5174
