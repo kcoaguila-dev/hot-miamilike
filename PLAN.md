@@ -25,7 +25,15 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   (docs/pixellab-silhouette-prompts.md). Still open: actual PixelLab sprite
   generation (needs a token / go-ahead), richer hitstop tuning, full
   accessibility/rebinding menu, gamepad support, Endless Remix mode,
-  browser playtest verification.
+  browser playtest verification. DONE 2026-11-29 via a cloud-browser agent
+  on the single-file build (githack mirror of velvet-trigger.html): clean
+  boot, title/masks/start verified, movement/dash/melee/FLATLINED+R restart
+  verified live, 1 kill scored. NOT verified there: door kick (agent
+  couldn't confirm the door opening), focus, throw, floor clear. Agent
+  findings worth a human check: the F1 Rusher kills on contact before fists
+  connect in most approaches (tiny melee window), weapon pickups (tan
+  circles) are not discoverable as pickups, and a stray cyan glyph clips at
+  the right playfield edge in several shots.
 
 ## Known greybox simplifications (honest list)
 
