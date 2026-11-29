@@ -5,7 +5,7 @@
 import { circleHitsBox, clamp, dist, moveCircle } from "./geometry.js";
 import { WEAPONS } from "./weapons.js";
 import { emitNoise, solidBoxes } from "./ai.js";
-import { damageEnemy, handleInteract, held, killEnemy } from "./combat.js";
+import { damageEnemy, handleInteract, held, killEnemy, stunEnemy } from "./combat.js";
 import { nextFloat } from "./rng.js";
 import type { GameState, InputFrame, MaskId, Player } from "./types.js";
 
@@ -192,8 +192,17 @@ export function stepPlayer(state: GameState, p: Player, input: InputFrame, scale
         const ang = Math.atan2(e.y - p.y, e.x - p.x);
         let diff = Math.abs(ang - p.aim);
         if (diff > Math.PI) diff = 2 * Math.PI - diff;
-        if (diff < 1.15 || d < 26) {
+        if (diff < (def.arcRad ?? 1.15) || d < 26) {
           if (e.state === "stunned") killEnemy(state, e, { byMelee: true, style: 50, by: p });
+          else if (p.weapon.kind === "fists") {
+            // Unarmed fists STUN — they never kill a standing enemy, so
+            // a punch sets up the execute instead of replacing it. An
+            // armored bruiser cannot even be stunned: disarm him first
+            // (a thrown weapon), then fists work on him like anyone.
+            if (e.kind === "bruiser" && !e.disarmed) {
+              state.events.push({ type: "bruiserHit", x: e.x, y: e.y });
+            } else stunEnemy(state, e, 150, p);
+          }
           else damageEnemy(state, e, { byMelee: true, by: p });
         }
       }

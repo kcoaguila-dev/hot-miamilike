@@ -20,6 +20,8 @@ export interface WeaponDef {
   spreadRad: number;
   noiseRadius: number;
   range: number;
+  /** Melee swing half-angle in radians (melee weapons only). */
+  arcRad?: number;
 }
 
 export interface HeldWeapon { kind: WeaponKind; ammo: number }

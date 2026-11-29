@@ -10,9 +10,9 @@
 // pads on the Bruiser, long barrel + visor on the Marksman, hood on the
 // Flanker, slim frame + bat on the Rusher.
 import { Application, Assets, ColorMatrixFilter, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from "pixi.js";
-import type { GameState, WeaponKind } from "../sim/types.js";
+import type { GameState, Wall, WeaponKind } from "../sim/types.js";
 import { buildFlowField, SIGHT_RANGE } from "../sim/ai.js";
-import { LAYER_FILTERS, mixHex, PALETTES } from "./layers.js";
+import { LAYER_FILTERS, mixHex, PALETTES, type Palette } from "./layers.js";
 
 /** WP-15 sprite manifest (public/assets/sprites/). Every entry is
  *  optional at runtime: a missing/failed texture falls back to the
@@ -22,7 +22,7 @@ export const SPRITE_NAMES = [
   "char_marksman", "char_flanker", "char_bruiser",
   "weapon_bat", "weapon_knife", "weapon_pistol", "weapon_suppressed",
   "weapon_smg", "weapon_shotgun", "weapon_laser",
-  "tile_floor", "tile_floor_alt", "tile_wall", "tile_door", "tile_glass", "tile_prop_desk",
+  "tile_floor", "tile_floor_alt", "tile_door", "tile_glass",
 ] as const;
 
 /** Keyed sprite pool with a free list. Sprites are created lazily,
@@ -134,6 +134,21 @@ function layerFilter(spec: { saturate: number; contrast: number }): ColorMatrixF
   return f;
 }
 
+/** Subtle non-colliding floor dressing per floor (runner rugs, a
+ *  dance-floor inset, a vault threshold) — kept very dark so Layer 3
+ *  bullets and telegraphs keep full contrast over them. */
+const FLOOR_ZONES: Record<number, { x: number; y: number; w: number; h: number; color: number; alpha: number }[]> = {
+  0: [
+    { x: 96, y: 596, w: 520, h: 120, color: 0x2a1218, alpha: 0.5 },
+    { x: 104, y: 624, w: 232, h: 92, color: 0x180c10, alpha: 0.5 },
+  ],
+  1: [{ x: 560, y: 118, w: 430, h: 244, color: 0x101426, alpha: 0.5 }],
+  2: [
+    { x: 516, y: 196, w: 248, h: 56, color: 0x1c1a14, alpha: 0.5 },
+    { x: 140, y: 596, w: 400, h: 112, color: 0x16130e, alpha: 0.45 },
+  ],
+};
+
 export class Renderer {
   app = new Application();
   private layer1 = new Container(); // floors / walls / doors / glass — filtered
@@ -172,7 +187,6 @@ export class Renderer {
   // 48px scale instead of stretching — stretched across a long wall the
   // panel detail squashed into a flat band (live-check finding).
   private tilePool = new KeyedPool<TilingSprite>(() => new TilingSprite({ texture: Texture.EMPTY, width: 48, height: 48 }), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
-  private deskPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
   private floorTexBase: Texture | null = null;
   private floorTexAlt: Texture | null = null;
   private propPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.propLayer.addChild(s), (s) => this.propLayer.removeChild(s));
@@ -222,6 +236,106 @@ export class Renderer {
     }
   }
 
+  /** Continuous architectural wall: solid palette fill, hashed
+   *  concrete noise (stable per cell, never flickers), one clean 2px
+   *  trim along the top edge. Replaces the tiled wall texture, whose
+   *  repeated cap notches read as seams every 48px. */
+  private drawWall(g: Graphics, w: Wall, pal: Palette, ox: number, oy: number): void {
+    const X = ox + w.x;
+    const Y = oy + w.y;
+    g.rect(X, Y, w.w, w.h).fill(pal.wall);
+    for (let cx = 0; cx < w.w; cx += 12) {
+      for (let cy = 0; cy < w.h; cy += 12) {
+        const h = Math.sin((w.x + cx) * 127.1 + (w.y + cy) * 311.7) * 43758.5453;
+        const f = h - Math.floor(h);
+        if (f < 0.14) g.rect(X + cx + 3, Y + cy + 4, 3, 2).fill({ color: 0xffffff, alpha: 0.05 });
+        else if (f > 0.93) g.rect(X + cx + 6, Y + cy + 7, 4, 2).fill({ color: 0x000000, alpha: 0.16 });
+      }
+    }
+    g.rect(X, Y, w.w, 2).fill(pal.wallTrim);
+    g.rect(X, Y + w.h - 2, w.w, 2).fill({ color: 0x000000, alpha: 0.25 });
+  }
+
+  /** Interior cover as strictly-overhead architectural furniture,
+   *  drawn in layered monochrome from the floor palette. The furniture
+   *  type cycles per block (idx % 3) within each floor's set — lobby:
+   *  reception counter / leather bench / planter; club: bar counter /
+   *  booth / speaker stacks; penthouse: conference table / server
+   *  rack / pedestal — so no two neighbouring blocks read identically.
+   *  Shapes are authored in (u = long axis, v = short axis) space and
+   *  mapped onto the rect, so vertical blocks get the same furniture
+   *  drawn along their length, never a rotated 3/4-view sprite. */
+  private drawFurniture(g: Graphics, w: Wall, floorIndex: number, idx: number, pal: Palette, ox: number, oy: number): void {
+    const X = ox + w.x;
+    const Y = oy + w.y;
+    const horiz = w.w >= w.h;
+    const L = horiz ? w.w : w.h;
+    const S = horiz ? w.h : w.w;
+    const base = mixHex(pal.wall, 0x000000, 0.12);
+    const top = mixHex(pal.wall, 0xffffff, 0.16);
+    const dark = mixHex(pal.wall, 0x000000, 0.42);
+    const lite = mixHex(pal.wall, 0xffffff, 0.34);
+    const R = (u: number, v: number, lu: number, lv: number, color: number, alpha = 1) => {
+      if (horiz) g.rect(X + u, Y + v, lu, lv).fill({ color, alpha });
+      else g.rect(X + v, Y + u, lv, lu).fill({ color, alpha });
+    };
+    const C = (u: number, v: number, rad: number, color: number, alpha = 1) => {
+      g.circle(horiz ? X + u : X + v, horiz ? Y + v : Y + u, rad).fill({ color, alpha });
+    };
+    R(0, 0, L, S, dark);
+    R(1, 1, L - 2, S - 2, base);
+    R(4, 4, L - 8, S - 8, top);
+    const type = idx % 3;
+    if (floorIndex === 0) {
+      if (type === 0) {
+        R(10, S / 2 - 1, L - 20, 2, dark, 0.7);
+        R(L - 26, 5, 18, S - 10, base);
+        R(L - 26, 5, 18, 2, lite, 0.8);
+        C(L * 0.3, S / 2, 2, lite, 0.9);
+        C(L * 0.55, S / 2, 2, lite, 0.9);
+      } else if (type === 1) {
+        for (let k = 1; k < 4; k++) R((L / 4) * k - 1, 5, 2, S - 10, dark, 0.65);
+        R(6, S / 2 - 1, L - 12, 2, lite, 0.25);
+      } else {
+        R(8, 6, L - 16, S - 12, dark, 0.85);
+        for (let k = 0; k < 6; k++) C(14 + ((L - 28) / 5) * k, S / 2 + ((k % 2) * 4 - 2), 3.4, mixHex(pal.wall, 0x88aa66, 0.35), 0.8);
+      }
+    } else if (floorIndex === 1) {
+      if (type === 0) {
+        R(6, 4, L - 12, 3, lite, 0.7);
+        for (let k = 0; k < Math.floor(L / 14); k++) C(12 + k * 14, S - 8, 1.8, lite, 0.85);
+        R(6, S / 2 + 2, L - 12, 2, dark, 0.6);
+      } else if (type === 1) {
+        R(4, 3, L - 8, 6, dark, 0.8);
+        R(4, S - 9, L - 8, 6, dark, 0.8);
+        R(L / 2 - 16, S / 2 - 7, 32, 14, lite, 0.9);
+        R(L / 2 - 16, S / 2 - 7, 32, 2, 0xffffff, 0.35);
+      } else {
+        C(L * 0.3, S / 2, Math.min(9, S / 2 - 3), dark, 0.9);
+        C(L * 0.3, S / 2, 3, lite, 0.8);
+        C(L * 0.7, S / 2, Math.min(9, S / 2 - 3), dark, 0.9);
+        C(L * 0.7, S / 2, 3, lite, 0.8);
+      }
+    } else {
+      if (type === 0) {
+        R(10, 7, L - 20, S - 14, lite, 0.55);
+        for (let k = 0; k < Math.floor(L / 22); k++) {
+          const u = 12 + k * 22;
+          R(u, 0, 8, 3, dark, 0.8);
+          R(u, S - 3, 8, 3, dark, 0.8);
+        }
+      } else if (type === 1) {
+        for (let v = 6; v < S - 4; v += 6) R(6, v, L - 12, 2, dark, 0.75);
+        C(L - 10, 8, 1.8, 0x7dff9a, 0.9);
+        C(L - 10, S - 8, 1.8, lite, 0.9);
+      } else {
+        R(L / 2 - 11, S / 2 - 11, 22, 22, dark, 0.85);
+        R(L / 2 - 8, S / 2 - 8, 16, 16, lite, 0.8);
+        C(L / 2, S / 2, 2.4, dark, 0.9);
+      }
+    }
+  }
+
   /** Full per-floor renderer reset (R restart / floor change): clears the
    *  decal store in place, drops ghosts and hit-flash bookkeeping (stale
    *  enemy-id entries would otherwise flash on the new floor), and destroys
@@ -229,7 +343,6 @@ export class Renderer {
    *  texture that outlives the call. */
   resetFloor(): void {
     this.tilePool.reset();
-    this.deskPool.reset();
     this.propPool.reset();
     this.charPool.reset();
     this.weapPool.reset();
@@ -357,10 +470,19 @@ export class Renderer {
       for (let x = 0; x <= state.worldW; x += 80) g.moveTo(ox + x, oy).lineTo(ox + x, oy + state.worldH).stroke();
       for (let y = 0; y <= state.worldH; y += 80) g.moveTo(ox, oy + y).lineTo(ox + state.worldW, oy + y).stroke();
     }
-    const wallTex = this.tex.get("tile_wall");
     const glassTex = this.tex.get("tile_glass");
-    const deskTex = this.tex.get("tile_prop_desk");
-    const usedDesks = new Set<string>();
+    // Floor dressing zones (rugs / insets / thresholds): purely visual,
+    // very dark, drawn under everything so bullets keep full contrast.
+    for (const z of FLOOR_ZONES[state.floorIndex] ?? []) {
+      g.rect(ox + z.x, oy + z.y, z.w, z.h).fill({ color: z.color, alpha: z.alpha });
+      g.rect(ox + z.x + 6, oy + z.y + 6, z.w - 12, z.h - 12).stroke({ width: 1, color: 0xffffff, alpha: 0.05 });
+    }
+    // AO drop-shadow strips under/beside every solid wall.
+    for (const w of state.walls) {
+      if (w.glass) continue;
+      g.rect(ox + w.x + 3, oy + w.y + w.h, w.w, 6).fill({ color: 0x000000, alpha: 0.3 });
+      g.rect(ox + w.x + w.w, oy + w.y + 3, 6, w.h).fill({ color: 0x000000, alpha: 0.2 });
+    }
     state.walls.forEach((w, i) => {
       if (w.glass) {
         if (glassTex) {
@@ -376,36 +498,10 @@ export class Renderer {
           g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.28 });
           g.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1, color: pal.glassEdge, alpha: 0.7 });
         }
-      } else if (w.desk && deskTex) {
-        // Cover blocks wear the desk prop: natural-size desks tiled
-        // along the block's long axis (rotated for vertical blocks),
-        // centred on the collision rect with a slight visual overhang.
-        const horiz = w.w >= w.h;
-        const n = Math.max(1, Math.round((horiz ? w.w : w.h) / 76));
-        for (let k = 0; k < n; k++) {
-          const key = `dk${i}_${k}`;
-          const s = this.deskPool.obtain(key);
-          usedDesks.add(key);
-          s.texture = deskTex;
-          s.anchor.set(0.5);
-          const t = (k + 0.5) / n;
-          s.x = ox + (horiz ? w.x + w.w * t : w.x + w.w / 2);
-          s.y = oy + (horiz ? w.y + w.h / 2 : w.y + w.h * t);
-          s.rotation = horiz ? 0 : Math.PI / 2;
-          s.tint = mixHex(pal.wall, 0xffffff, 0.5);
-          s.alpha = 1;
-        }
-      } else if (wallTex) {
-        const s = this.tilePool.obtain(`w${i}`);
-        usedTiles.add(`w${i}`);
-        s.texture = wallTex;
-        s.x = ox + w.x; s.y = oy + w.y; s.width = w.w; s.height = w.h;
-        s.tint = mixHex(pal.wall, 0xffffff, 0.3);
-        s.alpha = 1;
-        g.rect(ox + w.x, oy + w.y, w.w, 3).fill(pal.wallTrim);
+      } else if (w.desk) {
+        this.drawFurniture(g, w, state.floorIndex, i, pal, ox, oy);
       } else {
-        g.rect(ox + w.x, oy + w.y, w.w, w.h).fill(pal.wall);
-        g.rect(ox + w.x, oy + w.y, w.w, 3).fill(pal.wallTrim);
+        this.drawWall(g, w, pal, ox, oy);
       }
     });
     const doorTex = this.tex.get("tile_door");
@@ -429,7 +525,6 @@ export class Renderer {
       }
     }
     this.tilePool.sweep(usedTiles);
-    this.deskPool.sweep(usedDesks);
 
     // ---------- Layer 2: corpses, props, actors (desaturated) ----------
     const g2 = this.g2;

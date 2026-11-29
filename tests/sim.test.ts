@@ -62,9 +62,11 @@ describe("movement & corner sliding", () => {
     expect(s.player.dashTicks).toBeGreaterThan(0);
     expect(s.player.iframes).toBeGreaterThan(0);
     expect(s.player.dashCooldown).toBeGreaterThan(0);
-    // Put a rusher in melee reach and kill it with fists.
+    // Put a rusher in melee reach and kill it with a bat (fists only
+    // stun now — the dash reset is a melee-KILL reward).
     const e = s.enemies[0]!;
     e.x = s.player.x + 30; e.y = s.player.y; e.state = "alert"; e.reactionTicks = 0;
+    s.player.weapon = { kind: "bat", ammo: -1 };
     s.player.dashCooldown = 50;
     step(s, input({ fire: true, aimAngle: 0 }));
     expect(e.state).toBe("dead");
@@ -155,6 +157,11 @@ describe("doors, focus, marksman fairness", () => {
     expect(s.player.focusMeter).toBeLessThan(before);
     const e = s.enemies[0]!;
     e.x = s.player.x + 28; e.y = s.player.y; e.state = "alert";
+    // Fists stun first; the second punch executes — and the KILL is
+    // what refills the meter here.
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.state).toBe("stunned");
+    s.player.fireCooldown = 0;
     const m0 = s.player.focusMeter;
     step(s, input({ fire: true, aimAngle: 0 }));
     expect(e.state).toBe("dead");
@@ -220,6 +227,9 @@ describe("doors, focus, marksman fairness", () => {
     const s = createGame("viper", 1);
     for (const e of s.enemies) {
       e.state = "alert"; e.reactionTicks = 9999; e.x = s.player.x + 26; e.y = s.player.y;
+      // Unarmed clear: punch to stun, punch again to execute.
+      s.player.fireCooldown = 0;
+      step(s, input({ fire: true, aimAngle: 0 }));
       s.player.fireCooldown = 0;
       step(s, input({ fire: true, aimAngle: 0 }));
     }
@@ -231,5 +241,51 @@ describe("doors, focus, marksman fairness", () => {
     expect(createGame("ghost", 1).player.weapon.kind).toBe("suppressed");
     expect(createGame("chronos", 1).player.focusMax).toBe(150);
     expect(createGame("viper", 1).player.focusMax).toBe(100);
+  });
+});
+
+describe("fists vs melee weapons", () => {
+  const setup = () => {
+    const s = createGame("viper", 3);
+    const e = s.enemies.find((en) => en.kind === "grunt")!;
+    s.enemies = [e];
+    e.x = s.player.x + 30; e.y = s.player.y; e.state = "alert"; e.reactionTicks = 9999;
+    s.player.iframes = 9999; // isolate the punch from contact lethality
+    return { s, e };
+  };
+  it("an unarmed punch stuns a standing enemy instead of killing it", () => {
+    const { s, e } = setup();
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.state).toBe("stunned");
+    expect(e.stunTicks).toBeGreaterThan(100);
+  });
+  it("a second punch executes the stunned enemy", () => {
+    const { s, e } = setup();
+    step(s, input({ fire: true, aimAngle: 0 }));
+    for (let i = 0; i < 25 && e.state !== "dead"; i++) step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.state).toBe("dead");
+  });
+  it("fists cannot dent an armored bruiser (no damage, no stun)", () => {
+    const s = createGame("viper", 3, 2);
+    const b = s.enemies.find((en) => en.kind === "bruiser")!;
+    s.enemies = [b];
+    b.x = s.player.x + 34; b.y = s.player.y; b.state = "alert"; b.reactionTicks = 9999;
+    s.player.iframes = 9999;
+    const hp = b.hp;
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(b.hp).toBe(hp);
+    expect(b.state).toBe("alert");
+  });
+  it("a bat kills a standing standard enemy in one hit", () => {
+    const { s, e } = setup();
+    s.player.weapon = { kind: "bat", ammo: -1 };
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.state).toBe("dead");
+  });
+  it("a knife kills a standing standard enemy in one hit", () => {
+    const { s, e } = setup();
+    s.player.weapon = { kind: "knife", ammo: -1 };
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.state).toBe("dead");
   });
 });

@@ -308,3 +308,8 @@
 .mask.sel { border-color:var(--neon); box-shadow:0 0 22px rgba(34,211,238,.45), inset 0 0 18px rgba(34,211,238,.12); }
 .title-keys { font-size:12px; letter-spacing:2px; color:#b8a888; }
 body.touch .title-keys { display:none; }
+
+/* Game text is never selectable (a drag across the death screen used
+   to highlight FLATLINED blue); form inputs stay editable. */
+#stage { user-select: none; -webkit-user-select: none; }
+#stage input { user-select: text; -webkit-user-select: text; }

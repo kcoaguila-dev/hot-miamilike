@@ -60,7 +60,18 @@ export class Hud {
     this.prevChain = state.combo.chain;
     this.combo.style.width = `${(state.combo.timerTicks / 210) * 100}%`;
     const w = state.player.weapon;
-    this.weapon.textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} ${w.ammo < 0 ? "∞" : w.ammo}`;
+    if (w.kind === "fists") {
+      // Unarmed is a utility state (stun -> execute), not a weapon:
+      // muted grey, no icon, honest label.
+      this.weapon.textContent = "UNARMED · STUN";
+      this.weapon.style.color = "#9d94b0";
+    } else if (w.kind === "bat" || w.kind === "knife") {
+      this.weapon.textContent = `${w.kind.toUpperCase()} · LETHAL`;
+      this.weapon.style.color = "#f2ead8";
+    } else {
+      this.weapon.textContent = `${w.kind.toUpperCase()} ${w.ammo < 0 ? "∞" : w.ammo}`;
+      this.weapon.style.color = "";
+    }
     if (w.kind !== this.lastWeaponKind) {
       this.lastWeaponKind = w.kind;
       if (w.kind === "fists") this.wicon.style.display = "none";
