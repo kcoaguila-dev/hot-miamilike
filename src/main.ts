@@ -97,6 +97,8 @@ function applySettings(): void {
   renderer.bulletOutline = settings.bulletOutline;
   audio.setVolumes(settings.music, settings.sfx);
   input.binds = { ...settings.binds };
+  padConfig.binds = { ...settings.padBinds };
+  padConfig.deadzone = settings.padDeadzone;
   saveSettings(settings);
   syncSettingsUi();
 }
@@ -120,6 +122,12 @@ function syncSettingsUi(): void {
     const btn = document.querySelector<HTMLButtonElement>(`[data-bind="${action}"]`);
     if (btn) btn.textContent = codeLabel(settings.binds[action]);
   }
+  for (const action of Object.keys(PAD_LABELS) as PadAction[]) {
+    const btn = document.querySelector<HTMLButtonElement>(`[data-padbind="${action}"]`);
+    if (btn) btn.textContent = buttonLabel(settings.padBinds[action]);
+  }
+  setVal("vt-deadzone", String(Math.round(settings.padDeadzone * 100)));
+  const dzv = $("vt-deadzone-val"); if (dzv) dzv.textContent = `${Math.round(settings.padDeadzone * 100)}%`;
   const dh = $("dead-hint");
   if (dh) dh.innerHTML = `<b>${codeLabel(settings.binds.restart)}</b> — restart the floor. The track keeps playing.`;
 }
@@ -172,8 +180,26 @@ function wirePauseSettings(): void {
       bindsEl.appendChild(row);
     }
   }
+  on("vt-deadzone", (el) => { settings.padDeadzone = Number(el.value) / 100; });
+  const padBindsEl = $("vt-pad-binds");
+  if (padBindsEl) {
+    padBindsEl.innerHTML = "";
+    for (const action of Object.keys(PAD_LABELS) as PadAction[]) {
+      const row = document.createElement("div");
+      row.className = "vt-row";
+      const lab = document.createElement("label");
+      lab.textContent = PAD_LABELS[action];
+      const btn = document.createElement("button");
+      btn.className = "vt-bind-btn";
+      btn.dataset.padbind = action;
+      btn.textContent = buttonLabel(settings.padBinds[action]);
+      btn.onclick = () => listenForPadBind(action, btn);
+      row.append(lab, btn);
+      padBindsEl.appendChild(row);
+    }
+  }
   const rb = $("vt-reset-binds");
-  if (rb) rb.onclick = () => { settings.binds = resetBinds(); noteBinds("Keys reset to defaults."); applySettings(); };
+  if (rb) rb.onclick = () => { settings.binds = resetBinds(); settings.padBinds = resetPadBinds(); noteBinds("Keys and gamepad buttons reset to defaults."); applySettings(); };
   const ra = $("vt-reset-all");
   if (ra) ra.onclick = () => {
     Object.assign(settings, structuredClone(DEFAULT_SETTINGS));
@@ -182,6 +208,50 @@ function wirePauseSettings(): void {
   wirePauseSettings();
   applySettings();
   };
+}
+
+/** Gamepad capture: the Gamepad API has no button events, so while a
+ *  slot is listening we poll every frame for a fresh press. Escape (on
+ *  the keyboard) cancels. Conflicts swap, same rule as the keyboard. */
+let padListeningBtn: HTMLButtonElement | null = null;
+function listenForPadBind(action: PadAction, btn: HTMLButtonElement): void {
+  if (padListeningBtn) { padListeningBtn.classList.remove("vt-listening"); syncSettingsUi(); }
+  padListeningBtn = btn;
+  btn.classList.add("vt-listening");
+  btn.textContent = "PRESS A BUTTON…";
+  noteBinds(`Binding ${PAD_LABELS[action]} — press a gamepad button, Escape cancels.`);
+  let done = false;
+  const finish = () => {
+    done = true;
+    window.removeEventListener("keydown", onKey, true);
+    btn.classList.remove("vt-listening");
+    padListeningBtn = null;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish();
+    noteBinds("Pad binding cancelled.");
+    syncSettingsUi();
+  };
+  window.addEventListener("keydown", onKey, true);
+  const poll = () => {
+    if (done) return;
+    const hit = pollAnyPadButton();
+    if (hit !== null) {
+      finish();
+      const { binds, conflict } = rebindPad(settings.padBinds, action, hit);
+      settings.padBinds = binds;
+      noteBinds(conflict
+        ? `${buttonLabel(hit)} was ${PAD_LABELS[conflict]} — bindings swapped.`
+        : `${PAD_LABELS[action]} → ${buttonLabel(hit)}.`);
+      applySettings();
+      return;
+    }
+    requestAnimationFrame(poll);
+  };
+  requestAnimationFrame(poll);
 }
 
 function noteBinds(text: string): void {
