@@ -19,6 +19,15 @@ describe("spawn safety (playtest regression)", () => {
   });
 });
 
+describe("spawn safety: idle player (browser playtest regression)", () => {
+  it("a stationary player at the Floor 1 spawn is never engaged for 20 seconds", () => {
+    const s = createGame("viper", 99, 0);
+    for (let i = 0; i < 1200; i++) step(s, EMPTY_INPUT);
+    expect(s.player.dead).toBe(false);
+    expect(s.enemies.every((e) => e.state === "patrol")).toBe(true);
+  });
+});
+
 describe("enemy AI quality: flow-field routing + last-seen hunting", () => {
   it("an alert rusher routes through both doors on the Floor 3 zig-zag instead of stalling on a partition", () => {
     const s = createGame("viper", 3, 2); // Floor 3 — Penthouse Vault
