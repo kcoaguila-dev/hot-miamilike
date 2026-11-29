@@ -199,7 +199,11 @@ export class Renderer {
     this.layer1.filters = [layerFilter(LAYER_FILTERS.layer1)];
     this.layer2.filters = [layerFilter(LAYER_FILTERS.layer2)];
     this.layer3.filters = []; // WP-12: Layer 3 stays at full chroma, always.
-    this.layer1.addChild(this.g1, this.tileLayer);
+    // tileLayer BELOW g1: the opaque full-world floor tile must never
+    // cover the Graphics pass (zones, wall shadows, walls, furniture).
+    // Until the architectural-wall pass, walls were sprites inside
+    // tileLayer, so the inverted order hid nothing but trim lines.
+    this.layer1.addChild(this.tileLayer, this.g1);
     this.layer2.addChild(this.g2, this.propLayer, this.charLayer, this.weapLayer);
     this.layer3.addChild(this.g3);
     this.app.stage.addChild(this.layer1, this.layer2, this.layer3);
@@ -454,7 +458,10 @@ export class Renderer {
     // category falls back to the vector version if its texture is absent.
     const g = this.g1;
     g.clear();
-    g.rect(0, 0, 1280, 800).fill(0x0d0b14);
+    // Void backdrop only when there is no floor tile to cover the world
+    // (g1 now renders ABOVE the tile layer; an opaque backdrop here
+    // would blanket the floor texture).
+    if (!this.floorTile) g.rect(0, 0, 1280, 800).fill(0x0d0b14);
     const usedTiles = new Set<string>();
     if (this.floorTile) {
       this.floorTile.x = ox;
