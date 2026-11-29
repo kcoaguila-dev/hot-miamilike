@@ -168,7 +168,10 @@ export class Renderer {
   private charLayer = new Container();
   private weapLayer = new Container();
   private floorTile: TilingSprite | null = null;
-  private tilePool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
+  // TilingSprites, not plain Sprites: the wall texture REPEATS at native
+  // 48px scale instead of stretching — stretched across a long wall the
+  // panel detail squashed into a flat band (live-check finding).
+  private tilePool = new KeyedPool<TilingSprite>(() => new TilingSprite({ texture: Texture.EMPTY, width: 48, height: 48 }), (s) => this.tileLayer.addChild(s), (s) => this.tileLayer.removeChild(s));
   private propPool = new KeyedPool<Sprite>(() => new Sprite(), (s) => this.propLayer.addChild(s), (s) => this.propLayer.removeChild(s));
   private charPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.5); return s; }, (s) => this.charLayer.addChild(s), (s) => this.charLayer.removeChild(s));
   private weapPool = new KeyedPool<Sprite>(() => { const s = new Sprite(); s.anchor.set(0.12, 0.5); return s; }, (s) => this.weapLayer.addChild(s), (s) => this.weapLayer.removeChild(s));
