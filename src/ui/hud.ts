@@ -15,7 +15,11 @@ export class Hud {
   private mult: El;
   private combo: El;
   private weapon: El;
-  private focus: El;
+  private wicon: HTMLImageElement;
+  private chain: El;
+  private focusSegs: HTMLElement[] = [];
+  private prevChain = 0;
+  private lastWeaponKind = "";
   private p2: El;
   private prompt: El;
 
@@ -26,7 +30,14 @@ export class Hud {
     this.mult = get("hud-mult");
     this.combo = get("hud-combo");
     this.weapon = get("hud-weapon");
-    this.focus = get("hud-focus");
+    this.wicon = get("hud-weapon-icon") as HTMLImageElement;
+    this.chain = get("hud-chain");
+    const focusBox = get("hud-focus");
+    this.focusSegs = Array.from({ length: 5 }, () => {
+      const seg = document.createElement("i");
+      focusBox.appendChild(seg);
+      return seg;
+    });
     this.p2 = get("hud-p2");
     this.prompt = get("prompt");
   }
@@ -37,12 +48,29 @@ export class Hud {
       ? `ENDLESS ${state.floorIndex + 1} — ${state.mask.toUpperCase()}`
       : `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
     this.left.textContent = `${left} HOSTILE${left === 1 ? "" : "S"}`;
-    this.score.textContent = String(state.combo.score);
-    this.mult.textContent = `×${state.combo.mult} CHAIN ${state.combo.chain}`;
+    this.score.textContent = state.combo.score.toLocaleString("en-US");
+    this.mult.textContent = `×${state.combo.mult}`;
+    this.chain.textContent = `CHAIN ${state.combo.chain}`;
+    if (state.combo.chain > this.prevChain) {
+      // Multiplier pop: a small scale pulse the moment the chain grows.
+      this.mult.classList.remove("pop");
+      void this.mult.offsetWidth;
+      this.mult.classList.add("pop");
+    }
+    this.prevChain = state.combo.chain;
     this.combo.style.width = `${(state.combo.timerTicks / 210) * 100}%`;
     const w = state.player.weapon;
-    this.weapon.textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
-    this.focus.style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
+    this.weapon.textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} ${w.ammo < 0 ? "∞" : w.ammo}`;
+    if (w.kind !== this.lastWeaponKind) {
+      this.lastWeaponKind = w.kind;
+      if (w.kind === "fists") this.wicon.style.display = "none";
+      else {
+        this.wicon.src = `assets/sprites/weapon_${w.kind}.png`;
+        this.wicon.style.display = "";
+      }
+    }
+    const lit = Math.round((state.player.focusMeter / state.player.focusMax) * 5);
+    this.focusSegs.forEach((seg, i) => seg.classList.toggle("on", i < lit));
     const p2 = state.players[1];
     if (p2) {
       this.p2.classList.remove("hidden");

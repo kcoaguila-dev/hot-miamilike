@@ -10,8 +10,8 @@
 
 <div id="hud" class="hidden">
   <div class="box strip-l"><span id="hud-floor">FLOOR 1</span> · <span id="hud-left">0 HOSTILES</span><div class="bar combo"><div id="hud-combo" style="width:0%"></div></div></div>
-  <div class="box strip-c" style="text-align:center"><div id="hud-score" style="font-size:26px;font-weight:700">0</div><div id="hud-mult" style="color:var(--gold)">×1 CHAIN 0</div></div>
-  <div class="box strip-r" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div><div id="hud-p2" class="hidden" style="font-size:12px;color:#2ee6a8;margin-top:3px"></div></div>
+  <div class="box strip-c" style="text-align:center"><span id="hud-score">0</span> <span id="hud-mult">×1</span><div id="hud-chain">CHAIN 0</div></div>
+  <div class="box strip-r" style="text-align:right"><img id="hud-weapon-icon" alt="" style="display:none"><span id="hud-weapon">FISTS</span><div id="hud-focus"></div><div style="font-size:11px;color:var(--neon);letter-spacing:2px;margin-top:3px">REFLEX FOCUS</div><div id="hud-p2" class="hidden" style="font-size:12px;color:#2ee6a8;margin-top:3px"></div></div>
 </div>
 <div id="banner"></div>
 <div id="prompt" class="hidden"></div>
@@ -48,29 +48,53 @@
   </div>
 </div>
 
-<div id="pause" class="vt-overlay hidden">
+<div id="pause-menu" class="vt-overlay hidden">
+  <div class="pm-panel">
+    <h2 class="pm-title">PAUSED</h2>
+    <div class="pm-rule"></div>
+    <button class="pm-btn pm-primary" id="pm-resume">RESUME</button>
+    <button class="pm-btn" id="pm-restart">RESTART FLOOR</button>
+    <button class="pm-btn" id="pm-settings">SETTINGS</button>
+    <button class="pm-btn" id="pm-title">TITLE</button>
+    <div class="pm-brand">VELVET<br/>TRIGGER</div>
+  </div>
+</div>
+
+<div id="settings-modal" class="vt-overlay hidden">
   <div class="vt-panel">
-    <h2 class="vt-title" id="vt-panel-title">PAUSED</h2>
-    <p class="vt-subtitle" id="vt-panel-sub">THE MUSIC NEVER STOPPED.</p>
-    <h3 class="vt-section">DISPLAY &amp; AUDIO</h3>
-    <div class="vt-row"><label for="vt-sway">Camera sway</label><input type="checkbox" id="vt-sway"></div>
-    <div class="vt-row"><label for="vt-shake">Screen shake</label><span><input type="range" id="vt-shake" min="0" max="100"><span class="vt-value" id="vt-shake-val">80%</span></span></div>
-    <div class="vt-row"><label for="vt-outline">High-contrast bullet outline</label><input type="checkbox" id="vt-outline"></div>
-    <div class="vt-row"><label for="vt-music">Music</label><span><input type="range" id="vt-music" min="0" max="100"><span class="vt-value" id="vt-music-val">50%</span></span></div>
-    <div class="vt-row"><label for="vt-sfx">SFX</label><span><input type="range" id="vt-sfx" min="0" max="100"><span class="vt-value" id="vt-sfx-val">80%</span></span></div>
-    <h3 class="vt-section">GAMEPAD — BOTH PLAYERS</h3>
-    <div class="vt-note" id="vt-pad-status">P1 pad: — · P2 pad: —</div>
-    <div class="vt-note" id="vt-pad-last">Press any pad button — it shows up here, so you can see exactly what your controller reports.</div>
-    <div id="vt-pad-binds"></div>
-    <div class="vt-row"><label for="vt-deadzone">Stick deadzone</label><span><input type="range" id="vt-deadzone" min="5" max="40"><span class="vt-value" id="vt-deadzone-val">18%</span></span></div>
-    <div class="vt-note">Click a slot, then press the gamepad button you want. R1 always fires and L1 always dashes as shoulder mirrors. Button names use PlayStation labels — Xbox A/B/X/Y sit at the same positions as Cross/Circle/Square/Triangle.</div>
-    <h3 class="vt-section">KEYS — PLAYER 1</h3>
-    <div id="vt-binds"></div>
+    <h2 class="vt-title">SETTINGS</h2>
+    <div class="vt-tabs">
+      <button class="vt-tab active" data-tab="av">AUDIO &amp; VIDEO</button>
+      <button class="vt-tab" data-tab="keys">KEYBOARD</button>
+      <button class="vt-tab" data-tab="pad">GAMEPAD</button>
+    </div>
+    <div class="vt-tabbody">
+      <section id="tab-av">
+        <div class="vt-row"><label for="vt-sway">Camera sway</label><input type="checkbox" class="vt-toggle" id="vt-sway"></div>
+        <div class="vt-row"><label for="vt-shake">Screen shake</label><span><input type="range" id="vt-shake" min="0" max="100"><span class="vt-value" id="vt-shake-val">80%</span></span></div>
+        <div class="vt-row"><label for="vt-outline">High-contrast bullet outline</label><input type="checkbox" class="vt-toggle" id="vt-outline"></div>
+        <div class="vt-row"><label for="vt-music">Music</label><span><input type="range" id="vt-music" min="0" max="100"><span class="vt-value" id="vt-music-val">35%</span></span></div>
+        <div class="vt-row"><label for="vt-sfx">SFX</label><span><input type="range" id="vt-sfx" min="0" max="100"><span class="vt-value" id="vt-sfx-val">70%</span></span></div>
+      </section>
+      <section id="tab-keys" class="hidden">
+        <div id="vt-binds"></div>
+        <div class="vt-note">Click a key slot, then press the new key — conflicts swap, Esc cancels.</div>
+      </section>
+      <section id="tab-pad" class="hidden">
+        <div class="vt-note" id="vt-pad-status">P1 pad: — · P2 pad: —</div>
+        <div class="vt-note" id="vt-pad-last">Press any pad button — it shows up here, so you can see exactly what your controller reports.</div>
+        <div id="vt-pad-binds"></div>
+        <div class="vt-row"><label for="vt-deadzone">Stick deadzone</label><span><input type="range" id="vt-deadzone" min="5" max="40"><span class="vt-value" id="vt-deadzone-val">18%</span></span></div>
+        <div class="vt-note">Click a slot, then press the pad button. R1 always fires and L1 always dashes as shoulder mirrors. PlayStation names; Xbox A/B/X/Y sit at the same positions.</div>
+      </section>
+    </div>
     <div class="vt-note" id="vt-bind-note"></div>
-    <div class="vt-actions">
-      <button class="vt-btn vt-primary" id="resume">RESUME</button>
-      <button class="vt-btn" id="vt-reset-binds">RESET BINDS</button>
-      <button class="vt-btn" id="vt-reset-all">RESET ALL</button>
+    <div class="vt-foot">
+      <button class="vt-btn vt-primary" id="settings-back">BACK</button>
+      <span>
+        <button class="vt-btn" id="vt-reset-binds">RESET BINDS</button>
+        <button class="vt-btn" id="vt-reset-all">RESET DEFAULTS</button>
+      </span>
     </div>
   </div>
 </div>

@@ -126,6 +126,12 @@ function syncSettingsUi(): void {
   const dzv = $("vt-deadzone-val"); if (dzv) dzv.textContent = `${Math.round(settings.padDeadzone * 100)}%`;
   const dh = $("dead-hint");
   if (dh) dh.innerHTML = `<b>${codeLabel(settings.binds.restart)}</b> — restart the floor. The track keeps playing.`;
+  for (const id of ["vt-shake", "vt-music", "vt-sfx", "vt-deadzone"]) {
+    const el = $(id) as HTMLInputElement | null;
+    if (!el) continue;
+    const p = ((Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100;
+    el.style.background = `linear-gradient(90deg, #e0455a ${p}%, #2a2438 ${p}%)`;
+  }
 }
 
 
@@ -163,6 +169,14 @@ function wirePauseSettings(): void {
     }
   }
   on("vt-deadzone", (el) => { settings.padDeadzone = Number(el.value) / 100; });
+  document.querySelectorAll<HTMLButtonElement>(".vt-tab").forEach((tab) => {
+    tab.onclick = () => {
+      document.querySelectorAll(".vt-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      for (const name of ["av", "keys", "pad"]) {
+        $("tab-" + name).classList.toggle("hidden", name !== tab.dataset.tab);
+      }
+    };
+  });
   const padBindsEl = $("vt-pad-binds");
   if (padBindsEl) {
     padBindsEl.innerHTML = "";
@@ -282,12 +296,41 @@ function showBanner(text: string): void {
   bannerTimer = 150;
 }
 
-$("title-settings").onclick = () => {
+/* Pause menu and Settings are separate overlays now: Esc opens the
+ * compact pause menu; SETTINGS (title or pause) opens the tabbed modal,
+ * whose BACK returns to whichever screen opened it. */
+let settingsOpener: "title" | "pause" = "title";
+function openPauseMenu(): void {
   wirePauseSettings();
   syncSettingsUi();
-  $("vt-panel-title").textContent = "SETTINGS";
-  $("vt-panel-sub").textContent = "MAKE IT YOURS.";
-  $("pause").classList.remove("hidden");
+  paused = true;
+  $("pause-menu").classList.remove("hidden");
+  ($("pm-resume") as HTMLButtonElement).focus();
+}
+function openSettings(opener: "title" | "pause"): void {
+  settingsOpener = opener;
+  wirePauseSettings();
+  syncSettingsUi();
+  if (opener === "pause") $("pause-menu").classList.add("hidden");
+  $("settings-modal").classList.remove("hidden");
+}
+function closeSettings(): void {
+  $("settings-modal").classList.add("hidden");
+  if (settingsOpener === "pause") $("pause-menu").classList.remove("hidden");
+}
+$("title-settings").onclick = () => openSettings("title");
+$("settings-back").onclick = () => closeSettings();
+$("pm-resume").onclick = () => { paused = false; $("pause-menu").classList.add("hidden"); };
+$("pm-restart").onclick = () => { $("pause-menu").classList.add("hidden"); paused = false; restartFloor(); };
+$("pm-settings").onclick = () => openSettings("pause");
+$("pm-title").onclick = () => {
+  $("pause-menu").classList.add("hidden");
+  paused = false;
+  started = false;
+  $("hud").classList.add("hidden");
+  $("dead").classList.add("hidden");
+  $("clear").classList.add("hidden");
+  $("title").classList.remove("hidden");
 };
 
 /** Live gamepad readout in the settings panel: which pad holds which
@@ -295,7 +338,7 @@ $("title-settings").onclick = () => {
  *  diagnostic for "my button does nothing" reports — it shows exactly
  *  what the browser reports for the physical pad. */
 function updatePadStatus(): void {
-  const panel = $("pause");
+  const panel = $("settings-modal");
   if (panel.classList.contains("hidden")) return;
   padManager.refresh();
   const short = (id: string | null) => (id ? (id.length > 42 ? id.slice(0, 42) + "…" : id) : "—");
@@ -331,7 +374,6 @@ $("endless-start").onclick = () => {
   const seed = raw === "" ? Math.floor(Math.random() * 900000) + 1000 : (Number.parseInt(raw, 10) >>> 0);
   startEndless(Number.isFinite(seed) ? seed : 1987);
 };
-$("resume").onclick = () => { paused = false; $("pause").classList.add("hidden"); };
 $("replay-copy").onclick = () => {
   const text = currentReplayText();
   const btn = $("replay-copy") as HTMLButtonElement;
@@ -470,7 +512,7 @@ async function boot(): Promise<void> {
   stage.id = "stage";
   $("app").appendChild(stage);
   await renderer.init(stage);
-  for (const id of ["hud", "banner", "prompt", "touch", "rotate", "title", "pause", "dead", "clear"]) {
+  for (const id of ["hud", "banner", "prompt", "touch", "rotate", "title", "pause-menu", "settings-modal", "dead", "clear"]) {
     stage.appendChild($(id));
   }
   const fitStage = () => {
@@ -506,8 +548,12 @@ async function boot(): Promise<void> {
     updatePadStatus();
     if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
 
+    if (paused && input.consumePause()) {
+      if (!$("settings-modal").classList.contains("hidden")) closeSettings();
+      else { paused = false; $("pause-menu").classList.add("hidden"); }
+    }
     if (started && !paused) {
-      if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) { paused = true; $("vt-panel-title").textContent = "PAUSED"; $("vt-panel-sub").textContent = "THE MUSIC NEVER STOPPED."; syncSettingsUi(); $("pause").classList.remove("hidden"); }
+      if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) openPauseMenu();
       if (state.phase === "dead" && endlessRun && input.consumeRunRestart()) startEndless(endlessRun.seed);
       else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart() || pad1.consumeStart())) restartFloor();
       else if (state.phase === "playing" && input.consumeRestart()) restartFloor();
