@@ -75,6 +75,9 @@ export interface Enemy {
   laserTicks: number;
   /** Bruiser disarmed by a thrown weapon. */
   disarmed: boolean;
+  /** Unarmed strikes landed on this enemy: fists knock out on the
+   *  third strike (strikes 1-2 only flinch). Snapshot-persisted. */
+  unarmedHits: number;
   slideX: number; slideY: number; slideTicks: number;
   alertedByNoise: boolean;
   /** Last position this enemy actually saw (or heard) the player. Alert
@@ -142,7 +145,8 @@ export type SimEvent =
   | { type: "laserFire"; x: number; y: number; toX: number; toY: number }
   | { type: "execute"; x: number; y: number }
   | { type: "floorClear"; floor: number }
-  | { type: "bruiserHit"; x: number; y: number };
+  | { type: "bruiserHit"; x: number; y: number }
+  | { type: "punchHit"; x: number; y: number };
 
 export interface ComboState {
   chain: number;

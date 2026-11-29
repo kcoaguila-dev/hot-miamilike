@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createGame, hashState, restoreSnapshot, step, takeSnapshot } from "../src/sim/sim.js";
+import { stunEnemy } from "../src/sim/combat.js";
 import { EMPTY_INPUT, type InputFrame } from "../src/sim/types.js";
 
 const input = (patch: Partial<InputFrame>): InputFrame => ({ ...EMPTY_INPUT, ...patch });
@@ -157,10 +158,16 @@ describe("doors, focus, marksman fairness", () => {
     expect(s.player.focusMeter).toBeLessThan(before);
     const e = s.enemies[0]!;
     e.x = s.player.x + 28; e.y = s.player.y; e.state = "alert";
-    // Fists stun first; the second punch executes — and the KILL is
-    // what refills the meter here.
+    // Fists knock out on the third strike — and the KILL is what
+    // refills the meter here.
     step(s, input({ fire: true, aimAngle: 0 }));
-    expect(e.state).toBe("stunned");
+    expect(e.state).toBe("alert");
+    expect(e.unarmedHits).toBe(1);
+    e.x = s.player.x + 28; e.y = s.player.y; // he slid back; re-close
+    s.player.fireCooldown = 0;
+    step(s, input({ fire: true, aimAngle: 0 }));
+    expect(e.unarmedHits).toBe(2);
+    e.x = s.player.x + 28; e.y = s.player.y;
     s.player.fireCooldown = 0;
     const m0 = s.player.focusMeter;
     step(s, input({ fire: true, aimAngle: 0 }));
@@ -201,8 +208,12 @@ describe("doors, focus, marksman fairness", () => {
       const e = s.enemies[idx]!;
       s.player.iframes = 9999; // isolate the combo system from contact lethality
       e.x = s.player.x + 28; e.y = s.player.y; e.state = "alert"; e.reactionTicks = 9999;
-      // Fists have a swing cooldown — keep swinging until it lands.
-      for (let i = 0; i < 40 && (e.state as string) !== "dead"; i++) step(s, input({ fire: true, aimAngle: 0 }));
+      // Fists have a swing cooldown and need 3 strikes — keep
+      // swinging (and re-closing after each knockback) until it lands.
+      for (let i = 0; i < 90 && (e.state as string) !== "dead"; i++) {
+        e.x = s.player.x + 28; e.y = s.player.y;
+        step(s, input({ fire: true, aimAngle: 0 }));
+      }
       expect(e.state).toBe("dead");
     };
     killOne(0);
@@ -225,13 +236,15 @@ describe("doors, focus, marksman fairness", () => {
 
   it("clearing every enemy ends the floor", () => {
     const s = createGame("viper", 1);
+    s.player.iframes = 9999; // struck enemies stay alert now — isolate from contact lethality
     for (const e of s.enemies) {
       e.state = "alert"; e.reactionTicks = 9999; e.x = s.player.x + 26; e.y = s.player.y;
-      // Unarmed clear: punch to stun, punch again to execute.
-      s.player.fireCooldown = 0;
-      step(s, input({ fire: true, aimAngle: 0 }));
-      s.player.fireCooldown = 0;
-      step(s, input({ fire: true, aimAngle: 0 }));
+      // Unarmed clear: the 3-strike knockout, one enemy at a time.
+      for (let k = 0; k < 3; k++) {
+        e.x = s.player.x + 26; e.y = s.player.y; // re-close after knockback
+        s.player.fireCooldown = 0;
+        step(s, input({ fire: true, aimAngle: 0 }));
+      }
     }
     expect(s.phase).toBe("floorClear");
     expect(s.player.killsThisFloor).toBe(s.enemies.length);
@@ -253,16 +266,35 @@ describe("fists vs melee weapons", () => {
     s.player.iframes = 9999; // isolate the punch from contact lethality
     return { s, e };
   };
-  it("an unarmed punch stuns a standing enemy instead of killing it", () => {
+  it("strikes 1 and 2 flinch without killing or stunning; strike 3 knocks out", () => {
     const { s, e } = setup();
-    step(s, input({ fire: true, aimAngle: 0 }));
-    expect(e.state).toBe("stunned");
-    expect(e.stunTicks).toBeGreaterThan(100);
+    const punch = () => {
+      e.x = s.player.x + 30; e.y = s.player.y; // re-close after knockback
+      s.player.fireCooldown = 0;
+      step(s, input({ fire: true, aimAngle: 0 }));
+    };
+    // Strike 1: flinch — reaction reset, knockback slide, thud event.
+    e.reactionTicks = 0;
+    punch();
+    expect(e.state).toBe("alert");
+    expect(e.unarmedHits).toBe(1);
+    expect(e.reactionTicks).toBeGreaterThanOrEqual(15);
+    expect(e.slideTicks).toBeGreaterThan(0);
+    expect(e.x).toBeGreaterThan(s.player.x + 30); // slid away from the player
+    expect(s.events.some((ev) => ev.type === "punchHit")).toBe(true);
+    // Strike 2: same flinch, still standing.
+    punch();
+    expect(e.state).toBe("alert");
+    expect(e.unarmedHits).toBe(2);
+    // Strike 3: knockout.
+    punch();
+    expect(e.state).toBe("dead");
   });
-  it("a second punch executes the stunned enemy", () => {
+  it("one punch still executes an enemy stunned by other means", () => {
     const { s, e } = setup();
+    stunEnemy(s, e, 150); // e.g. a door kick or a thrown weapon
+    expect(e.state).toBe("stunned");
     step(s, input({ fire: true, aimAngle: 0 }));
-    for (let i = 0; i < 25 && e.state !== "dead"; i++) step(s, input({ fire: true, aimAngle: 0 }));
     expect(e.state).toBe("dead");
   });
   it("fists cannot dent an armored bruiser (no damage, no stun)", () => {
@@ -275,6 +307,7 @@ describe("fists vs melee weapons", () => {
     step(s, input({ fire: true, aimAngle: 0 }));
     expect(b.hp).toBe(hp);
     expect(b.state).toBe("alert");
+    expect(b.unarmedHits).toBe(0);
   });
   it("a bat kills a standing standard enemy in one hit", () => {
     const { s, e } = setup();

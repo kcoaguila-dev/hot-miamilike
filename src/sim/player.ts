@@ -5,7 +5,7 @@
 import { circleHitsBox, clamp, dist, moveCircle } from "./geometry.js";
 import { WEAPONS } from "./weapons.js";
 import { emitNoise, solidBoxes } from "./ai.js";
-import { damageEnemy, handleInteract, held, killEnemy, stunEnemy } from "./combat.js";
+import { damageEnemy, handleInteract, held, killEnemy } from "./combat.js";
 import { nextFloat } from "./rng.js";
 import type { GameState, InputFrame, MaskId, Player } from "./types.js";
 
@@ -195,13 +195,28 @@ export function stepPlayer(state: GameState, p: Player, input: InputFrame, scale
         if (diff < (def.arcRad ?? 1.15) || d < 26) {
           if (e.state === "stunned") killEnemy(state, e, { byMelee: true, style: 50, by: p });
           else if (p.weapon.kind === "fists") {
-            // Unarmed fists STUN — they never kill a standing enemy, so
-            // a punch sets up the execute instead of replacing it. An
-            // armored bruiser cannot even be stunned: disarm him first
-            // (a thrown weapon), then fists work on him like anyone.
+            // Unarmed fists are a 3-strike knockout. Strikes 1-2 flinch:
+            // reaction window reset, laser charge wiped, and a short
+            // knockback slide — no stun, no damage. Strike 3 kills. An
+            // already-stunned enemy (door kick / throw) still dies to a
+            // single punch (handled above), and an armored bruiser
+            // shrugs punches off entirely until he is disarmed.
             if (e.kind === "bruiser" && !e.disarmed) {
               state.events.push({ type: "bruiserHit", x: e.x, y: e.y });
-            } else stunEnemy(state, e, 150, p);
+            } else {
+              e.unarmedHits += 1;
+              if (e.unarmedHits >= 3) {
+                killEnemy(state, e, { byMelee: true, by: p });
+              } else {
+                e.reactionTicks = Math.max(e.reactionTicks, 20);
+                e.laserTicks = 0;
+                const kb = Math.atan2(e.y - p.y, e.x - p.x);
+                e.slideX = Math.cos(kb) * 190;
+                e.slideY = Math.sin(kb) * 190;
+                e.slideTicks = 5;
+                state.events.push({ type: "punchHit", x: e.x, y: e.y });
+              }
+            }
           }
           else damageEnemy(state, e, { byMelee: true, by: p });
         }

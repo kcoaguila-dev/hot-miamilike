@@ -63,7 +63,7 @@ export class Hud {
     if (w.kind === "fists") {
       // Unarmed is a utility state (stun -> execute), not a weapon:
       // muted grey, no icon, honest label.
-      this.weapon.textContent = "UNARMED · STUN";
+      this.weapon.textContent = "UNARMED · 3-HIT";
       this.weapon.style.color = "#9d94b0";
     } else if (w.kind === "bat" || w.kind === "knife") {
       this.weapon.textContent = `${w.kind.toUpperCase()} · LETHAL`;

@@ -65,7 +65,7 @@ export function createFloorStateFromDef(
       stunTicks: 0,
       patrol: e.patrol ?? [{ x: e.x, y: e.y }],
       patrolIdx: 0, patrolWait: 0,
-      laserTicks: 0, disarmed: false,
+      laserTicks: 0, disarmed: false, unarmedHits: 0,
       slideX: 0, slideY: 0, slideTicks: 0,
       alertedByNoise: false,
       lastSeenX: e.x, lastSeenY: e.y,

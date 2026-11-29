@@ -104,6 +104,7 @@ export class AudioEngine {
     else this.noise(0.1, 2200, 0.3);
   }
   melee(): void { this.noise(0.08, 1200, 0.25); }
+  punch(): void { this.noise(0.07, 300, 0.4); this.tone(90, 0.08, "sine", 0.4); }
   throwWhoosh(): void { this.noise(0.12, 3400, 0.15); }
   doorKick(): void { this.noise(0.16, 500, 0.5); this.tone(55, 0.2, "sine", 0.5); }
   glass(): void { this.noise(0.25, 5200, 0.35); }

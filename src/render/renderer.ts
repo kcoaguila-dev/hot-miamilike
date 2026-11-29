@@ -599,6 +599,15 @@ export class Renderer {
           ttl: big ? 3 : 2, max: big ? 3 : 2, seed: ev.x * 7 + ev.y * 13,
         });
       }
+      if (ev.type === "punchHit") {
+        // Hit flash on the punched enemy (its hp does not move, so the
+        // hp-drop flash never fires for strikes 1-2).
+        let nd = 24 * 24;
+        for (const e of state.enemies) {
+          const d = (e.x - ev.x) ** 2 + (e.y - ev.y) ** 2;
+          if (d < nd) { nd = d; this.flashTicks.set(e.id, 3); }
+        }
+      }
       if (ev.type === "doorKick" || ev.type === "glassBreak") this.shake = Math.min(10, this.shake + 4);
       if (ev.type === "playerDead") this.shake = 12;
     }

@@ -476,6 +476,7 @@ function handleEvents(): void {
     switch (ev.type) {
       case "shot": audio.shot(ev.kind); break;
       case "meleeSwing": audio.melee(); break;
+      case "punchHit": audio.punch(); break;
       case "throw": audio.throwWhoosh(); break;
       case "doorKick": audio.doorKick(); break;
       case "glassBreak": audio.glass(); break;
