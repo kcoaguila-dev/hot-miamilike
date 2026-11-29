@@ -10,7 +10,7 @@
 // pads on the Bruiser, long barrel + visor on the Marksman, hood on the
 // Flanker, slim frame + bat on the Rusher.
 import { Application, Assets, ColorMatrixFilter, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from "pixi.js";
-import type { GameState, Wall, WeaponKind } from "../sim/types.js";
+import type { GameState, Projectile, Wall, WeaponKind } from "../sim/types.js";
 import { buildFlowField, SIGHT_RANGE } from "../sim/ai.js";
 import { LAYER_FILTERS, mixHex, PALETTES, type Palette } from "./layers.js";
 
@@ -30,6 +30,33 @@ export const SPRITE_NAMES = [
  *  sweep() parks unused sprites on the free list instead of freeing
  *  them, so 50 R-key resets cannot leak display objects or textures
  *  (textures are preloaded once and shared, never owned by the pool). */
+/** One transient Layer-3 effect (muzzle flash or impact spark). */
+export interface FxParticle {
+  x: number; y: number; angle: number;
+  kind: WeaponKind; friendly: boolean;
+  ttl: number; max: number; seed: number;
+}
+
+/** Capped store for transient effects: oldest entries drop past the
+ *  cap, step() ages everything one frame and removes the expired,
+ *  clear() empties it (resetFloor) — no display objects are involved,
+ *  so nothing can leak across floor resets. */
+export class FxSet {
+  items: FxParticle[] = [];
+  constructor(private cap: number) {}
+  add(p: FxParticle): void {
+    this.items.push(p);
+    if (this.items.length > this.cap) this.items.splice(0, this.items.length - this.cap);
+  }
+  step(): void {
+    for (const p of this.items) p.ttl -= 1;
+    this.items = this.items.filter((p) => p.ttl > 0);
+  }
+  clear(): void {
+    this.items = [];
+  }
+}
+
 export class KeyedPool<T> {
   readonly active = new Map<string, T>();
   private freeList: T[] = [];
@@ -174,6 +201,11 @@ export class Renderer {
   sway = true;
   /** High-contrast white outline on projectiles (settings toggle). */
   bulletOutline = true;
+  /** Muzzle flashes (from "shot" events) and wall-impact sparks. */
+  private flashes = new FxSet(24);
+  private sparks = new FxSet(48);
+  /** Last frame's projectiles, for impact detection (see draw()). */
+  private prevProj = new Map<Projectile, { x: number; y: number; kind: WeaponKind; friendly: boolean }>();
   /** Touch mode: draw the dashed aim guide + enlarged reticle. */
   aimGuide = false;
   // WP-15 sprites: preloaded textures + pooled display objects per layer.
@@ -340,6 +372,118 @@ export class Renderer {
     }
   }
 
+  /** Weapon-specific Layer-3 projectile, oriented along its velocity.
+   *  Friendly fire is neon cyan, enemy fire hot amber, the marksman's
+   *  laser crimson-magenta on either side; the bulletOutline toggle
+   *  rings every head in white. */
+  private drawProjectile(fx: Graphics, pr: Projectile, ox: number, oy: number, tick: number): void {
+    const hx = ox + pr.x;
+    const hy = oy + pr.y;
+    const sp = Math.hypot(pr.vx, pr.vy) || 1;
+    const ux = pr.vx / sp;
+    const uy = pr.vy / sp;
+    const px = -uy;
+    const py = ux;
+    const col = pr.kind === "laser" ? 0xff2d78 : pr.friendly ? 0x00e5ff : 0xffb020;
+    const outline = (rad: number) => {
+      if (this.bulletOutline) fx.circle(hx, hy, rad).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
+    };
+    switch (pr.kind) {
+      case "laser": {
+        const tl = sp * 0.045;
+        fx.moveTo(hx - ux * tl, hy - uy * tl).lineTo(hx, hy).stroke({ width: 4, color: col, alpha: 0.5 });
+        fx.moveTo(hx - ux * tl * 0.9, hy - uy * tl * 0.9).lineTo(hx, hy).stroke({ width: 1.5, color: 0xffffff, alpha: 0.95 });
+        fx.circle(hx, hy, 3).fill(0xffffff);
+        outline(3.4);
+        break;
+      }
+      case "shotgun": {
+        fx.moveTo(hx - ux * 9, hy - uy * 9).lineTo(hx, hy).stroke({ width: 2, color: col, alpha: 0.55 });
+        fx.circle(hx, hy, 6).fill({ color: col, alpha: 0.3 });
+        fx.circle(hx, hy, 2.8).fill(col);
+        fx.circle(hx, hy, 1.6).fill(0xffffff);
+        outline(2.8);
+        break;
+      }
+      case "suppressed": {
+        const pale = mixHex(col, 0xffffff, 0.45);
+        fx.circle(hx, hy, 5).fill({ color: pale, alpha: 0.1 });
+        fx.moveTo(hx - ux * 26, hy - uy * 26).lineTo(hx + ux * 4, hy + uy * 4).stroke({ width: 1.4, color: pale, alpha: 0.9 });
+        fx.circle(hx, hy, 1.2).fill(0xffffff);
+        outline(1.8);
+        break;
+      }
+      case "smg": {
+        const tl = sp * 0.018;
+        const flick = (tick + Math.floor(pr.x + pr.y)) % 2 === 0 ? 0.95 : 0.65;
+        fx.moveTo(hx - ux * tl, hy - uy * tl).lineTo(hx, hy).stroke({ width: 2, color: col, alpha: 0.6 * flick });
+        fx.poly([hx + ux * 5, hy + uy * 5, hx + px * 2.2, hy + py * 2.2, hx - ux * 3, hy - uy * 3, hx - px * 2.2, hy - py * 2.2]).fill({ color: col, alpha: flick });
+        fx.circle(hx, hy, 1.3).fill(0xffffff);
+        outline(2.6);
+        break;
+      }
+      default: {
+        // Pistol: tapered tracer tail into a pill head, white-hot core.
+        const tl = sp * 0.024;
+        fx.poly([hx - ux * tl, hy - uy * tl, hx + px * 1.8, hy + py * 1.8, hx - px * 1.8, hy - py * 1.8]).fill({ color: col, alpha: 0.55 });
+        fx.circle(hx, hy, 2.6).fill(col);
+        fx.circle(hx, hy, 1.3).fill(0xffffff);
+        outline(2.6);
+      }
+    }
+  }
+
+  /** Directional muzzle flash, shaped per weapon: wide starburst cone
+   *  (shotgun), heavy blast (laser), sharp 3-point spike (pistol/SMG),
+   *  tiny and muted (suppressed). */
+  private drawFlash(fx: Graphics, f: FxParticle, ox: number, oy: number): void {
+    const x = ox + f.x;
+    const y = oy + f.y;
+    const fade = f.ttl / f.max;
+    const col = f.kind === "laser" ? 0xff2d78 : f.friendly ? 0x00e5ff : 0xffb020;
+    const spike = (ang: number, len: number, w: number, c: number, a: number) => {
+      fx.moveTo(x, y).lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len).stroke({ width: w, color: c, alpha: a });
+    };
+    if (f.kind === "shotgun") {
+      for (let k = -2; k <= 2; k++) spike(f.angle + k * 0.22, 15 + (2 - Math.abs(k)) * 5, 2.4, k === 0 ? 0xffffff : col, 0.85 * fade);
+      fx.circle(x, y, 4).fill({ color: 0xffffff, alpha: 0.8 * fade });
+    } else if (f.kind === "laser") {
+      for (let k = 0; k < 4; k++) spike(f.angle + (k - 1.5) * 0.3, 20 - Math.abs(k - 1.5) * 4, 2.6, k === 1 || k === 2 ? 0xffffff : col, 0.9 * fade);
+      fx.circle(x, y, 5).fill({ color: col, alpha: 0.55 * fade });
+      fx.circle(x, y, 2.4).fill({ color: 0xffffff, alpha: 0.9 * fade });
+    } else if (f.kind === "suppressed") {
+      spike(f.angle, 7, 1.6, mixHex(col, 0xffffff, 0.4), 0.4 * fade);
+      fx.circle(x, y, 1.8).fill({ color: 0xffffff, alpha: 0.35 * fade });
+    } else {
+      spike(f.angle, 19, 2.6, 0xffffff, 0.95 * fade);
+      spike(f.angle - 0.38, 9, 1.8, col, 0.8 * fade);
+      spike(f.angle + 0.38, 9, 1.8, col, 0.8 * fade);
+      fx.circle(x, y, 2.6).fill({ color: col, alpha: 0.7 * fade });
+    }
+  }
+
+  /** Impact sparks: 3-4 streaks fanning back off the surface (5 plus a
+   *  flare for the laser), shrinking over their 4 frames. Streak
+   *  variation is hashed from the impact point — no RNG state. */
+  private drawSpark(fx: Graphics, s: FxParticle, ox: number, oy: number): void {
+    const x = ox + s.x;
+    const y = oy + s.y;
+    const fade = s.ttl / s.max;
+    const col = s.kind === "laser" ? 0xff2d78 : s.friendly ? 0x00e5ff : 0xffb020;
+    const big = s.kind === "laser";
+    const n = big ? 5 : 4;
+    for (let k = 0; k < n; k++) {
+      const h = Math.sin(s.seed * (k + 3) * 12.9898) * 43758.5453;
+      const frac = h - Math.floor(h);
+      const ang = s.angle + Math.PI + (frac - 0.5) * 1.7;
+      const len = (big ? 13 : 9) * (0.5 + frac * 0.7) * fade + 2;
+      fx.moveTo(x, y).lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len)
+        .stroke({ width: k === 0 ? 1.8 : 1.2, color: k === 0 ? 0xffffff : col, alpha: 0.9 * fade });
+    }
+    if (big) fx.circle(x, y, 5 * fade + 1).fill({ color: col, alpha: 0.5 * fade });
+    fx.circle(x, y, 1.4).fill({ color: 0xffffff, alpha: 0.9 * fade });
+  }
+
   /** Full per-floor renderer reset (R restart / floor change): clears the
    *  decal store in place, drops ghosts and hit-flash bookkeeping (stale
    *  enemy-id entries would otherwise flash on the new floor), and destroys
@@ -351,6 +495,9 @@ export class Renderer {
     this.charPool.reset();
     this.weapPool.reset();
     this.decalStore.reset();
+    this.flashes.clear();
+    this.sparks.clear();
+    this.prevProj.clear();
     this.ghosts = [];
     this.prevHp.clear();
     this.flashTicks.clear();
@@ -409,6 +556,29 @@ export class Renderer {
     s.alpha = 1;
   }
 
+  private shotAngle(state: GameState, ev: { x: number; y: number; kind: WeaponKind; friendly: boolean }): number {
+    let best: Projectile | null = null;
+    let bd = 2500;
+    for (const pr of state.projectiles) {
+      if (pr.kind !== ev.kind || pr.friendly !== ev.friendly) continue;
+      const d = (pr.x - ev.x) ** 2 + (pr.y - ev.y) ** 2;
+      if (d < bd) { bd = d; best = pr; }
+    }
+    if (best) return Math.atan2(best.vy, best.vx);
+    let ang = 0;
+    let nd = Infinity;
+    for (const pl of state.players) {
+      const d = (pl.x - ev.x) ** 2 + (pl.y - ev.y) ** 2;
+      if (d < nd) { nd = d; ang = pl.aim; }
+    }
+    for (const e of state.enemies) {
+      if (e.state === "dead") continue;
+      const d = (e.x - ev.x) ** 2 + (e.y - ev.y) ** 2;
+      if (d < nd) { nd = d; ang = e.aim; }
+    }
+    return ang;
+  }
+
   onEvents(state: GameState): void {
     for (const ev of state.events) {
       if (ev.type === "kill" || ev.type === "execute") {
@@ -418,6 +588,16 @@ export class Renderer {
       if (ev.type === "shot") {
         this.decalStore.addCasing(ev.x, ev.y);
         if (ev.kind === "shotgun") this.shake = Math.min(10, this.shake + 5);
+        // Directional muzzle flash at the gun tip: direction comes from
+        // the fresh projectile's velocity (exact, spread included),
+        // falling back to the nearest shooter's aim.
+        const a = this.shotAngle(state, ev);
+        const big = ev.kind === "shotgun" || ev.kind === "laser";
+        this.flashes.add({
+          x: ev.x + Math.cos(a) * 20, y: ev.y + Math.sin(a) * 20,
+          angle: a, kind: ev.kind, friendly: ev.friendly,
+          ttl: big ? 3 : 2, max: big ? 3 : 2, seed: ev.x * 7 + ev.y * 13,
+        });
       }
       if (ev.type === "doorKick" || ev.type === "glassBreak") this.shake = Math.min(10, this.shake + 4);
       if (ev.type === "playerDead") this.shake = 12;
@@ -791,18 +971,34 @@ export class Renderer {
           .stroke({ width: 3, color: 0xffd166, alpha: 0.95 });
       }
     }
-    // Projectiles: tracer streak + neon head with halo (playtest finding:
-    // bare 3.5px dots were unreadable at speed — enemy fire must be seen).
-    for (const pr of state.projectiles) {
-      const col = pr.kind === "laser" ? 0xff2d78 : pr.friendly ? 0x00e5ff : 0xffb020;
-      const r = pr.kind === "laser" ? 4.5 : pr.friendly ? 3.5 : 4.3;
-      fx.moveTo(ox + pr.x - pr.vx * 0.016, oy + pr.y - pr.vy * 0.016)
-        .lineTo(ox + pr.x, oy + pr.y)
-        .stroke({ width: 2.5, color: col, alpha: 0.7 });
-      fx.circle(ox + pr.x, oy + pr.y, r).fill(col);
-      if (this.bulletOutline) fx.circle(ox + pr.x, oy + pr.y, r).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
-      fx.circle(ox + pr.x, oy + pr.y, 8).fill({ color: col, alpha: 0.22 });
+    // Wall/glass impact sparks: a projectile present last frame and
+    // gone now died during the last step; if its last position sits at
+    // a wall or a closed door it died on impact. Entity hits already
+    // read through blood, and range expiry happens in open space, so
+    // neither produces a spark.
+    const nowSet = new Set(state.projectiles);
+    for (const [pr, last] of this.prevProj) {
+      if (nowSet.has(pr)) continue;
+      const atWall = state.walls.some((w) => last.x >= w.x - 12 && last.x <= w.x + w.w + 12 && last.y >= w.y - 12 && last.y <= w.y + w.h + 12)
+        || state.doors.some((d) => !d.open && last.x >= d.x - 12 && last.x <= d.x + d.w + 12 && last.y >= d.y - 12 && last.y <= d.y + d.h + 12);
+      if (atWall) {
+        this.sparks.add({
+          x: last.x, y: last.y, angle: Math.atan2(pr.vy, pr.vx),
+          kind: last.kind, friendly: last.friendly,
+          ttl: 4, max: 4, seed: last.x * 0.37 + last.y * 0.73,
+        });
+      }
     }
+    this.prevProj.clear();
+    for (const pr of state.projectiles) this.prevProj.set(pr, { x: pr.x, y: pr.y, kind: pr.kind, friendly: pr.friendly });
+    // Muzzle flashes under the projectiles, then sparks, then the
+    // per-weapon projectiles themselves; effects age after drawing so
+    // each lives exactly its ttl in frames.
+    for (const f of this.flashes.items) this.drawFlash(fx, f, ox, oy);
+    for (const s of this.sparks.items) this.drawSpark(fx, s, ox, oy);
+    for (const pr of state.projectiles) this.drawProjectile(fx, pr, ox, oy, state.tick);
+    this.flashes.step();
+    this.sparks.step();
     // ---- Playtest debug overlays (__GAME_DEBUG__ toggles) ----
     if (this.debug.soundTiles) {
       // BFS flow-field tiles: distance-to-nearest-player as a heat grid.
