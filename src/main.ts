@@ -106,7 +106,10 @@ function syncSettingsUi(): void {
 }
 
 /** Title-screen quick settings write into the same central Settings. */
+let titleWired = false;
 function wireTitleSettings(): void {
+  if (titleWired) return;
+  titleWired = true;
   const on = (id: string, fn: (el: HTMLInputElement) => void) => {
     const el = $(id) as HTMLInputElement | null;
     if (el) el.addEventListener("input", () => { fn(el); applySettings(); });
@@ -119,7 +122,10 @@ function wireTitleSettings(): void {
 
 /** Pause-panel settings + key rebinding (click a key, press the new one;
  *  conflicts swap, Escape cancels). */
+let pauseWired = false;
 function wirePauseSettings(): void {
+  if (pauseWired) return;
+  pauseWired = true;
   const on = (id: string, fn: (el: HTMLInputElement) => void) => {
     const el = $(id) as HTMLInputElement | null;
     if (el) el.addEventListener("input", () => { fn(el); applySettings(); });
@@ -132,6 +138,7 @@ function wirePauseSettings(): void {
 
   const bindsEl = $("vt-binds");
   if (bindsEl) {
+    bindsEl.innerHTML = "";
     for (const action of Object.keys(BIND_LABELS) as BindAction[]) {
       const row = document.createElement("div");
       row.className = "vt-row";
