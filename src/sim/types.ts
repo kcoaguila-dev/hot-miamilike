@@ -28,6 +28,8 @@ export interface Wall { x: number; y: number; w: number; h: number; glass: boole
 export interface Door { id: number; x: number; y: number; w: number; h: number; open: boolean; vertical: boolean }
 
 export interface Player {
+  id: number;
+  mask: MaskId;
   x: number; y: number; r: number;
   aim: number;
   weapon: HeldWeapon;
@@ -40,6 +42,14 @@ export interface Player {
   focusMeter: number;
   focusMax: number;
   dead: boolean;
+  /** Co-op: knocked down, awaiting revival (solo deaths skip this). */
+  downed: boolean;
+  /** Ticks until a downed player bleeds out for the floor. */
+  downedTicks: number;
+  /** Revival progress while a partner stands close. */
+  reviveTicks: number;
+  /** Bled out: out for the rest of the floor. */
+  gone: boolean;
   /** Anti-camper bookkeeping: ticks spent near the same anchor point. */
   campAnchorX: number; campAnchorY: number; campTicks: number;
   killsThisFloor: number;
@@ -75,6 +85,8 @@ export interface Enemy {
 export interface Projectile {
   x: number; y: number; vx: number; vy: number;
   friendly: boolean;
+  /** Player id that fired it (0 = enemy); kill credit follows the owner. */
+  owner: number;
   kind: WeaponKind;
   life: number;
   dead: boolean;
@@ -83,6 +95,9 @@ export interface Projectile {
 export interface ThrownWeapon {
   x: number; y: number; vx: number; vy: number;
   weapon: HeldWeapon;
+  /** Who threw it (mask perks and kill credit follow the thrower). */
+  owner: number;
+  ownerMask: MaskId;
   life: number;
   dead: boolean;
 }
@@ -119,6 +134,8 @@ export type SimEvent =
   | { type: "doorOpen"; x: number; y: number }
   | { type: "glassBreak"; x: number; y: number }
   | { type: "playerDead"; x: number; y: number }
+  | { type: "playerDowned"; x: number; y: number; playerId: number }
+  | { type: "playerRevived"; x: number; y: number; playerId: number }
   | { type: "dash"; x: number; y: number }
   | { type: "laserFire"; x: number; y: number; toX: number; toY: number }
   | { type: "execute"; x: number; y: number }
@@ -146,6 +163,8 @@ export interface GameState {
   walls: Wall[];
   doors: Door[];
   player: Player;
+  /** All players; players[0] is the same object as `player`. Length 1 = solo. */
+  players: Player[];
   enemies: Enemy[];
   projectiles: Projectile[];
   thrown: ThrownWeapon[];

@@ -6,8 +6,9 @@ import { FLOORS } from "./floors.js";
 import { createRng, nextFloat, nextRange } from "./rng.js";
 import { ENEMY_WEAPONS, WEAPONS } from "./weapons.js";
 import type {
-  Door, Enemy, EnemyKind, GameState, HeldWeapon, InputFrame, MaskId, Snapshot, Wall,
+  Door, Enemy, EnemyKind, GameState, HeldWeapon, InputFrame, MaskId, Player, Snapshot, Wall,
 } from "./types.js";
+import { EMPTY_INPUT } from "./types.js";
 
 export const TICK = 1 / 60;
 const PLAYER_SPEED = 265;
@@ -16,6 +17,9 @@ const COMBO_WINDOW = 210; // 3.5s chain window
 const DASH_TICKS = 8; // ~140ms of i-frames
 const DASH_SPEED = 920;
 const LASER_TELEGRAPH = 21; // 0.35s — the anti-HM2 fairness rule
+export const BLEED_OUT_TICKS = 600; // 10s for a partner to reach a downed player
+export const REVIVE_TICKS = 90; // 1.5s standing close to revive
+export const REVIVE_RANGE = 48;
 
 const ENEMY_SPEED: Record<EnemyKind, number> = {
   rusher: 250, grunt: 140, shotgunner: 120, marksman: 90, flanker: 220, bruiser: 105,
@@ -38,11 +42,45 @@ function held(kind: HeldWeapon["kind"]): HeldWeapon {
   return { kind, ammo: WEAPONS[kind].ammo };
 }
 
+export function makePlayer(id: number, mask: MaskId, x: number, y: number): Player {
+  const focusMax = mask === "chronos" ? 150 : 100;
+  return {
+    id, mask,
+    x, y, r: 14,
+    aim: -Math.PI / 2,
+    weapon: mask === "ghost" ? held("suppressed") : held("fists"),
+    swingTicks: 0, fireCooldown: 0,
+    dashTicks: 0, dashCooldown: 0, dashDirX: 1, dashDirY: 0,
+    iframes: 0,
+    focusMeter: focusMax * 0.3, focusMax,
+    dead: false, downed: false, downedTicks: 0, reviveTicks: 0, gone: false,
+    campAnchorX: x, campAnchorY: y, campTicks: 0,
+    killsThisFloor: 0,
+  };
+}
+
+/** A player who can still act: alive, standing, not bled out. */
+export function isStanding(p: Player): boolean {
+  return !p.dead && !p.downed && !p.gone;
+}
+
+/** Drop-in local co-op: add player 2 next to player 1. Returns the new
+ *  player, or null when co-op is already active. */
+export function addPlayer(state: GameState, mask: MaskId): Player | null {
+  if (state.players.length >= 2) return null;
+  const p1 = state.player;
+  const p2 = makePlayer(2, mask, p1.x + 42, p1.y + 26);
+  // Keep the spawn inside the world; wall overlap resolves via movement.
+  p2.x = clamp(p2.x, p2.r, state.worldW - p2.r);
+  p2.y = clamp(p2.y, p2.r, state.worldH - p2.r);
+  state.players.push(p2);
+  return p2;
+}
+
 export function createGame(mask: MaskId, seed = 1987, floorIndex = 0, carryScore = 0, deaths = 0): GameState {
   const def = FLOORS[floorIndex]!;
   const rng = createRng(seed + floorIndex * 7919);
-  const focusMax = mask === "chronos" ? 150 : 100;
-  const startWeapon: HeldWeapon = mask === "ghost" ? held("suppressed") : held("fists");
+  const p1 = makePlayer(1, mask, def.playerStart.x, def.playerStart.y);
   const state: GameState = {
     tick: 0,
     floorIndex,
@@ -55,18 +93,8 @@ export function createGame(mask: MaskId, seed = 1987, floorIndex = 0, carryScore
     worldH: def.worldH,
     walls: def.walls.map((w) => ({ ...w, glass: w.glass ?? false, broken: false })),
     doors: def.doors.map((d, i) => ({ ...d, id: i, open: false })),
-    player: {
-      x: def.playerStart.x, y: def.playerStart.y, r: 14,
-      aim: -Math.PI / 2,
-      weapon: startWeapon,
-      swingTicks: 0, fireCooldown: 0,
-      dashTicks: 0, dashCooldown: 0, dashDirX: 1, dashDirY: 0,
-      iframes: 0,
-      focusMeter: focusMax * 0.3, focusMax,
-      dead: false,
-      campAnchorX: def.playerStart.x, campAnchorY: def.playerStart.y, campTicks: 0,
-      killsThisFloor: 0,
-    },
+    player: p1,
+    players: [p1],
     enemies: def.enemies.map((e, i) => ({
       id: i + 1,
       kind: e.kind,
@@ -108,7 +136,9 @@ export function takeSnapshot(state: GameState): Snapshot {
 
 export function restoreSnapshot(snap: Snapshot): GameState {
   const copy = JSON.parse(JSON.stringify(snap)) as Snapshot;
-  return { ...copy, events: [] };
+  const state = { ...copy, events: [] } as GameState;
+  state.player = state.players[0]!; // re-alias after the JSON round-trip
+  return state;
 }
 
 export function hashState(state: GameState): string {
@@ -168,8 +198,8 @@ export function hasLineOfSight(state: GameState, x1: number, y1: number, x2: num
   return true;
 }
 
-function emitNoise(state: GameState, x: number, y: number, radius: number): void {
-  const r = state.mask === "ghost" ? radius * 0.5 : radius;
+function emitNoise(state: GameState, x: number, y: number, radius: number, sourceMask: MaskId = state.mask): void {
+  const r = sourceMask === "ghost" ? radius * 0.5 : radius;
   const blockers = noiseBlockers(state);
   for (const e of state.enemies) {
     if (e.state === "dead" || e.state === "stunned") continue;
@@ -195,18 +225,19 @@ function addComboKill(state: GameState, styleBonus: number): void {
   c.stylePoints += styleBonus;
 }
 
-function refillFocus(state: GameState, amount: number): void {
-  state.player.focusMeter = Math.min(state.player.focusMax, state.player.focusMeter + amount);
+function refillFocus(player: Player, amount: number): void {
+  player.focusMeter = Math.min(player.focusMax, player.focusMeter + amount);
 }
 
-function killEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byThrow?: boolean; style?: number }): void {
+function killEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byThrow?: boolean; style?: number; by?: Player }): void {
   if (e.state === "dead") return;
   e.state = "dead";
   e.hp = 0;
-  state.player.killsThisFloor += 1;
+  const by = opts.by ?? state.player;
+  by.killsThisFloor += 1;
   addComboKill(state, opts.style ?? 0);
-  refillFocus(state, opts.byMelee ? (state.mask === "chronos" ? 22 : 16) : 12);
-  if (opts.byMelee) state.player.dashCooldown = 0; // melee kill resets dash
+  refillFocus(by, opts.byMelee ? (by.mask === "chronos" ? 22 : 16) : 12);
+  if (opts.byMelee) by.dashCooldown = 0; // melee kill resets dash
   state.events.push({ type: "kill", x: e.x, y: e.y, kind: e.kind, byMelee: !!opts.byMelee, byThrow: !!opts.byThrow });
   // Dead enemies drop their weapon (bruisers drop only when disarmed first is false — they keep it simple: always drop).
   if (e.weapon.kind !== "fists") {
@@ -218,16 +249,16 @@ function killEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byThro
   }
 }
 
-function stunEnemy(state: GameState, e: Enemy, ticks: number): void {
+function stunEnemy(state: GameState, e: Enemy, ticks: number, by?: Player): void {
   if (e.state === "dead") return;
   e.state = "stunned";
   e.stunTicks = ticks;
   e.laserTicks = 0;
-  refillFocus(state, 6);
+  refillFocus(by ?? state.player, 6);
   state.events.push({ type: "stun", x: e.x, y: e.y, kind: e.kind });
 }
 
-function damageEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byThrow?: boolean; shotgunClose?: boolean }): void {
+function damageEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byThrow?: boolean; shotgunClose?: boolean; by?: Player }): void {
   if (e.state === "dead") return;
   if (e.kind === "bruiser") {
     // Armored bruiser: shotgun at close range counts double; everything else chips 1.
@@ -240,35 +271,49 @@ function damageEnemy(state: GameState, e: Enemy, opts: { byMelee?: boolean; byTh
   killEnemy(state, e, opts);
 }
 
-function hurtPlayer(state: GameState): void {
-  const p = state.player;
-  if (p.dead || p.iframes > 0 || p.dashTicks > 0) return;
+function hurtPlayer(state: GameState, p: Player): void {
+  if (p.dead || p.downed || p.gone || p.iframes > 0 || p.dashTicks > 0) return;
+  const partnerStanding = state.players.some((o) => o.id !== p.id && isStanding(o));
+  if (state.players.length > 1 && partnerStanding) {
+    // Co-op: downed, not dead — a partner can still pull you back up.
+    p.downed = true;
+    p.downedTicks = BLEED_OUT_TICKS;
+    p.reviveTicks = 0;
+    p.dashTicks = 0;
+    state.events.push({ type: "playerDowned", x: p.x, y: p.y, playerId: p.id });
+    return;
+  }
   p.dead = true;
-  state.phase = "dead";
-  state.deaths += 1;
   state.events.push({ type: "playerDead", x: p.x, y: p.y });
+  // The run ends when nobody is left standing to revive anyone.
+  if (!state.players.some((o) => isStanding(o))) {
+    state.phase = "dead";
+    state.deaths += 1;
+  }
 }
 
 // ---------- main step ----------
 
-export function step(state: GameState, input: InputFrame): void {
+export function step(state: GameState, input: InputFrame, input2: InputFrame = EMPTY_INPUT): void {
   state.events = [];
   if (state.phase !== "playing") return;
   state.tick += 1;
   state.timeTicks += 1;
-  const p = state.player;
+  const frames = [input, input2];
 
-  // Reflex Focus: world runs at 35%, the player at 90%.
-  state.focusActive = input.focusHeld && p.focusMeter > 0 && !p.dead;
-  if (state.focusActive) p.focusMeter = Math.max(0, p.focusMeter - 0.55);
+  // Reflex Focus: either standing player can hold it; world runs at 35%,
+  // players at 90%. Each holder drains their own meter.
+  state.focusActive = state.players.some(
+    (pl, i) => isStanding(pl) && frames[i]!.focusHeld && pl.focusMeter > 0,
+  );
+  if (state.focusActive) {
+    for (let i = 0; i < state.players.length; i++) {
+      const pl = state.players[i]!;
+      if (isStanding(pl) && frames[i]!.focusHeld) pl.focusMeter = Math.max(0, pl.focusMeter - 0.55);
+    }
+  }
   const worldScale = state.focusActive ? 0.35 : 1;
   const playerScale = state.focusActive ? 0.9 : 1;
-
-  p.aim = input.aimAngle;
-  if (p.fireCooldown > 0) p.fireCooldown -= 1;
-  if (p.swingTicks > 0) p.swingTicks -= 1;
-  if (p.dashCooldown > 0) p.dashCooldown -= 1;
-  if (p.iframes > 0) p.iframes -= 1;
 
   // Combo decay.
   if (state.combo.timerTicks > 0) {
@@ -276,27 +321,69 @@ export function step(state: GameState, input: InputFrame): void {
     if (state.combo.timerTicks === 0) { state.combo.chain = 0; state.combo.mult = 1; }
   }
 
-  // Anti-camper tracking: standing near one anchor while alerted enemies live.
-  if (dist(p.x, p.y, p.campAnchorX, p.campAnchorY) > 90) {
-    p.campAnchorX = p.x; p.campAnchorY = p.y; p.campTicks = 0;
-  } else p.campTicks += 1;
-
-  stepPlayer(state, input, playerScale);
+  stepDowned(state);
+  for (let i = 0; i < state.players.length; i++) {
+    const pl = state.players[i]!;
+    if (isStanding(pl)) stepPlayer(state, pl, frames[i]!, playerScale);
+  }
   stepEnemies(state, worldScale);
   stepProjectiles(state, worldScale);
   stepThrown(state, worldScale);
 
-  // Contact: alert melee enemies kill on touch when rushing; any enemy
-  // walking into the player while alert and armed melee is lethal.
+  // Contact: alert melee enemies kill on touch.
   for (const e of state.enemies) {
     if (e.state !== "alert" || e.disarmed) continue;
-    if (WEAPONS[e.weapon.kind].melee && dist(e.x, e.y, p.x, p.y) < e.r + p.r + 2) hurtPlayer(state);
+    if (!WEAPONS[e.weapon.kind].melee) continue;
+    for (const pl of state.players) {
+      if (isStanding(pl) && dist(e.x, e.y, pl.x, pl.y) < e.r + pl.r + 2) hurtPlayer(state, pl);
+    }
   }
 }
 
-function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
-  const p = state.player;
+/** Bleed-out countdown and partner revival for downed players. */
+function stepDowned(state: GameState): void {
+  for (const p of state.players) {
+    if (!p.downed || p.gone) continue;
+    p.downedTicks -= 1;
+    const partner = state.players.find((o) => o.id !== p.id && isStanding(o));
+    if (partner && dist(partner.x, partner.y, p.x, p.y) < REVIVE_RANGE) {
+      p.reviveTicks += 1;
+      if (p.reviveTicks >= REVIVE_TICKS) {
+        p.downed = false;
+        p.reviveTicks = 0;
+        p.iframes = 90; // 1.5s to get clear
+        p.focusMeter = Math.max(p.focusMeter, 30);
+        state.events.push({ type: "playerRevived", x: p.x, y: p.y, playerId: p.id });
+        continue;
+      }
+    } else {
+      p.reviveTicks = Math.max(0, p.reviveTicks - 2);
+    }
+    if (p.downedTicks <= 0) {
+      p.downed = false;
+      p.gone = true;
+      p.dead = true;
+      state.events.push({ type: "playerDead", x: p.x, y: p.y });
+      if (!state.players.some((o) => isStanding(o))) {
+        state.phase = "dead";
+        state.deaths += 1;
+      }
+    }
+  }
+}
+
+function stepPlayer(state: GameState, p: Player, input: InputFrame, scale: number): void {
   const boxes = solidBoxes(state, false);
+
+  p.aim = input.aimAngle;
+  if (p.fireCooldown > 0) p.fireCooldown -= 1;
+  if (p.swingTicks > 0) p.swingTicks -= 1;
+  if (p.dashCooldown > 0) p.dashCooldown -= 1;
+  if (p.iframes > 0) p.iframes -= 1;
+  // Anti-camper tracking: standing near one anchor while alerted enemies live.
+  if (dist(p.x, p.y, p.campAnchorX, p.campAnchorY) > 90) {
+    p.campAnchorX = p.x; p.campAnchorY = p.y; p.campTicks = 0;
+  } else p.campTicks += 1;
 
   // Dash.
   if (input.dashPressed && p.dashCooldown <= 0 && p.dashTicks <= 0) {
@@ -307,9 +394,9 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
     p.dashDirX = dx / len; p.dashDirY = dy / len;
     p.dashTicks = DASH_TICKS;
     p.iframes = Math.max(p.iframes, DASH_TICKS);
-    p.dashCooldown = state.mask === "chronos" ? 60 : 84;
+    p.dashCooldown = p.mask === "chronos" ? 60 : 84;
     state.events.push({ type: "dash", x: p.x, y: p.y });
-    emitNoise(state, p.x, p.y, state.mask === "ghost" ? 40 : 90);
+    emitNoise(state, p.x, p.y, 90, p.mask);
   }
 
   if (p.dashTicks > 0) {
@@ -324,7 +411,7 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
       if (w.glass && !w.broken && circleHitsBox(p.x, p.y, p.r + 4, w)) {
         w.broken = true;
         state.events.push({ type: "glassBreak", x: (w.x + w.w / 2), y: (w.y + w.h / 2) });
-        emitNoise(state, p.x, p.y, 200);
+        emitNoise(state, p.x, p.y, 200, p.mask);
       }
     }
     void fromX; void fromY;
@@ -340,7 +427,7 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
   }
 
   // Interact: door kick > execute > pickup (context priority).
-  if (input.interactPressed) handleInteract(state);
+  if (input.interactPressed) handleInteract(state, p);
 
   // Throw weapon (RMB): stuns, disarms bruisers; Viper mask kills standards.
   if (input.throwPressed && p.weapon.kind !== "fists") {
@@ -348,11 +435,11 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
     state.thrown.push({
       x: p.x + Math.cos(p.aim) * 18, y: p.y + Math.sin(p.aim) * 18,
       vx: Math.cos(p.aim) * 640, vy: Math.sin(p.aim) * 640,
-      weapon: { ...w }, life: 90, dead: false,
+      weapon: { ...w }, life: 90, dead: false, owner: p.id, ownerMask: p.mask,
     });
     p.weapon = held("fists");
     state.events.push({ type: "throw", x: p.x, y: p.y });
-    emitNoise(state, p.x, p.y, 80);
+    emitNoise(state, p.x, p.y, 80, p.mask);
   }
 
   // Fire / swing.
@@ -362,7 +449,7 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
       p.fireCooldown = def.cooldownTicks;
       p.swingTicks = 8;
       state.events.push({ type: "meleeSwing", x: p.x, y: p.y, angle: p.aim });
-      emitNoise(state, p.x, p.y, def.noiseRadius);
+      emitNoise(state, p.x, p.y, def.noiseRadius, p.mask);
       // Melee arc: range + 65-degree cone.
       for (const e of state.enemies) {
         if (e.state === "dead") continue;
@@ -372,8 +459,8 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
         let diff = Math.abs(ang - p.aim);
         if (diff > Math.PI) diff = 2 * Math.PI - diff;
         if (diff < 1.15 || d < 26) {
-          if (e.state === "stunned") killEnemy(state, e, { byMelee: true, style: 50 });
-          else damageEnemy(state, e, { byMelee: true });
+          if (e.state === "stunned") killEnemy(state, e, { byMelee: true, style: 50, by: p });
+          else damageEnemy(state, e, { byMelee: true, by: p });
         }
       }
       // Melee also smashes glass in reach.
@@ -392,17 +479,16 @@ function stepPlayer(state: GameState, input: InputFrame, scale: number): void {
         state.projectiles.push({
           x: p.x + Math.cos(p.aim) * 20, y: p.y + Math.sin(p.aim) * 20,
           vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
-          friendly: true, kind: p.weapon.kind, life: Math.ceil(def.range / def.projectileSpeed * 60), dead: false,
+          friendly: true, owner: p.id, kind: p.weapon.kind, life: Math.ceil(def.range / def.projectileSpeed * 60), dead: false,
         });
       }
       state.events.push({ type: "shot", x: p.x, y: p.y, kind: p.weapon.kind, friendly: true });
-      emitNoise(state, p.x, p.y, def.noiseRadius);
+      emitNoise(state, p.x, p.y, def.noiseRadius, p.mask);
     }
   }
 }
 
-function handleInteract(state: GameState): void {
-  const p = state.player;
+function handleInteract(state: GameState, p: Player): void {
   // 1) Door kick: a closed door whose slab is within reach. Distance is
   // measured to the door rectangle (closest point), not its centre, so
   // standing against the wall anywhere along the door triggers the kick.
@@ -415,20 +501,20 @@ function handleInteract(state: GameState): void {
     if (dist(p.x, p.y, nearX, nearY) < 56) {
       d.open = true;
       state.events.push({ type: "doorKick", x: cx, y: cy });
-      emitNoise(state, p.x, p.y, 170);
+      emitNoise(state, p.x, p.y, 170, p.mask);
       // Stun cone through the doorway.
-      const coneR = state.mask === "ram" ? 130 : 95;
+      const coneR = p.mask === "ram" ? 130 : 95;
       for (const e of state.enemies) {
         if (e.state === "dead") continue;
         if (dist(cx, cy, e.x, e.y) < coneR + e.r) {
-          if (state.mask === "ram") {
+          if (p.mask === "ram") {
             // Launch: slide away from the door; hitting another enemy stuns both.
             e.slideX = (e.x - cx); e.slideY = (e.y - cy);
             const l = Math.hypot(e.slideX, e.slideY) || 1;
             e.slideX = (e.slideX / l) * 260; e.slideY = (e.slideY / l) * 260;
             e.slideTicks = 14;
           }
-          stunEnemy(state, e, 150);
+          stunEnemy(state, e, 150, p);
           state.combo.score += 25;
           state.combo.stylePoints += 25;
         }
@@ -440,12 +526,12 @@ function handleInteract(state: GameState): void {
   for (const e of state.enemies) {
     if (e.state === "stunned" && dist(p.x, p.y, e.x, e.y) < 52) {
       state.events.push({ type: "execute", x: e.x, y: e.y });
-      refillFocus(state, 8);
+      refillFocus(p, 8);
       if (e.kind === "bruiser" && !e.disarmed) {
         e.hp -= 2;
-        if (e.hp <= 0) killEnemy(state, e, { style: 75 });
+        if (e.hp <= 0) killEnemy(state, e, { style: 75, by: p });
         else { e.state = "alert"; e.stunTicks = 0; }
-      } else killEnemy(state, e, { style: 75 });
+      } else killEnemy(state, e, { style: 75, by: p });
       return;
     }
   }
@@ -490,23 +576,32 @@ function buildFlowField(state: GameState): FlowField {
     }
     return true;
   };
-  let sx = Math.floor(state.player.x / FLOW_CELL);
-  let sy = Math.floor(state.player.y / FLOW_CELL);
-  if (!passable(sx, sy)) {
-    // Player hugging a wall: take the nearest passable cell as the source.
-    let found = false;
-    for (let r = 1; r <= 3 && !found; r++) {
-      for (let dx = -r; dx <= r && !found; dx++) {
-        for (let dy = -r; dy <= r && !found; dy++) {
-          const nx = sx + dx; const ny = sy + dy;
-          if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && passable(nx, ny)) { sx = nx; sy = ny; found = true; }
+  const sources: { x: number; y: number }[] = [];
+  const sourcePlayers = state.players.filter(isStanding);
+  for (const sp of sourcePlayers.length > 0 ? sourcePlayers : [state.player]) {
+    let sx = Math.floor(sp.x / FLOW_CELL);
+    let sy = Math.floor(sp.y / FLOW_CELL);
+    if (!passable(sx, sy)) {
+      // Player hugging a wall: take the nearest passable cell as a source.
+      let found = false;
+      for (let r = 1; r <= 3 && !found; r++) {
+        for (let dx = -r; dx <= r && !found; dx++) {
+          for (let dy = -r; dy <= r && !found; dy++) {
+            const nx = sx + dx; const ny = sy + dy;
+            if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && passable(nx, ny)) { sx = nx; sy = ny; found = true; }
+          }
         }
       }
+      if (!found) continue;
     }
-    if (!found) return { cols, rows, data };
+    sources.push({ x: sx, y: sy });
   }
-  const queue: number[] = [sx + sy * cols];
-  data[sx + sy * cols] = 0;
+  if (sources.length === 0) return { cols, rows, data };
+  const queue: number[] = [];
+  for (const src of sources) {
+    const idx = src.x + src.y * cols;
+    if (data[idx] !== 0) { data[idx] = 0; queue.push(idx); }
+  }
   for (let head = 0; head < queue.length; head++) {
     const cur = queue[head]!;
     const cx = cur % cols;
@@ -525,9 +620,9 @@ function buildFlowField(state: GameState): FlowField {
 }
 
 function stepEnemies(state: GameState, scale: number): void {
-  const p = state.player;
   const boxes = solidBoxes(state, false);
   const flow = buildFlowField(state);
+  const standing = state.players.filter(isStanding);
   for (const e of state.enemies) {
     if (e.state === "dead") continue;
     if (e.fireCooldown > 0) e.fireCooldown -= 1;
@@ -550,9 +645,21 @@ function stepEnemies(state: GameState, scale: number): void {
       continue;
     }
 
-    const d = dist(e.x, e.y, p.x, p.y);
-    const sees = !p.dead && d < SIGHT_RANGE && hasLineOfSight(state, e.x, e.y, p.x, p.y);
-    if (sees) { e.lastSeenX = p.x; e.lastSeenY = p.y; e.scanTicks = 0; }
+    // Targeting: the nearest SEEN standing player is the live target; the
+    // nearest standing player overall is the fallback for movement. Downed
+    // players are never targeted.
+    let seenP: Player | null = null;
+    let seenD = Infinity;
+    let nearP: Player | null = null;
+    let nearD = Infinity;
+    for (const pl of standing) {
+      const dd = dist(e.x, e.y, pl.x, pl.y);
+      if (dd < nearD) { nearD = dd; nearP = pl; }
+      if (dd < SIGHT_RANGE && dd < seenD && hasLineOfSight(state, e.x, e.y, pl.x, pl.y)) { seenD = dd; seenP = pl; }
+    }
+    const sees = seenP !== null;
+    const tp = seenP ?? nearP;
+    if (sees) { e.lastSeenX = seenP!.x; e.lastSeenY = seenP!.y; e.scanTicks = 0; }
 
     if (e.state === "patrol") {
       if (sees) { e.state = "alert"; e.reactionTicks = REACTION[e.kind]; continue; }
@@ -574,6 +681,9 @@ function stepEnemies(state: GameState, scale: number): void {
     }
 
     // Alert.
+    if (!tp) continue; // nobody standing (all downed): hold position
+    const p = tp;
+    const d = dist(e.x, e.y, p.x, p.y);
     if (e.reactionTicks > 0) { e.reactionTicks -= 1; if (sees) e.aim = Math.atan2(p.y - e.y, p.x - e.x); continue; }
     if (!sees) {
       e.laserTicks = 0; // a telegraph never survives losing sight
@@ -632,7 +742,7 @@ function stepEnemies(state: GameState, scale: number): void {
                 state.projectiles.push({
                   x: e.x + Math.cos(a) * 20, y: e.y + Math.sin(a) * 20,
                   vx: Math.cos(a) * 1400, vy: Math.sin(a) * 1400,
-                  friendly: false, kind: "laser", life: 60, dead: false,
+                  friendly: false, owner: 0, kind: "laser", life: 60, dead: false,
                 });
                 state.events.push({ type: "laserFire", x: e.x, y: e.y, toX: p.x, toY: p.y });
                 state.events.push({ type: "shot", x: e.x, y: e.y, kind: "laser", friendly: false });
@@ -659,7 +769,7 @@ function stepEnemies(state: GameState, scale: number): void {
         if (e.disarmed) {
           // Disarmed bruiser charges for melee.
           moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * 1.5 * scale, boxes, flow);
-          if (d < e.r + p.r + 4) hurtPlayer(state);
+          if (d < e.r + p.r + 4) hurtPlayer(state, p);
         } else if (sees && e.fireCooldown <= 0) enemyShoot(state, e, 52);
         break;
       }
@@ -711,14 +821,13 @@ function enemyShoot(state: GameState, e: Enemy, cooldown: number): void {
     state.projectiles.push({
       x: e.x + Math.cos(e.aim) * 20, y: e.y + Math.sin(e.aim) * 20,
       vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
-      friendly: false, kind: e.weapon.kind, life: Math.ceil(def.range / def.projectileSpeed * 60), dead: false,
+      friendly: false, owner: 0, kind: e.weapon.kind, life: Math.ceil(def.range / def.projectileSpeed * 60), dead: false,
     });
   }
   state.events.push({ type: "shot", x: e.x, y: e.y, kind: e.weapon.kind, friendly: false });
 }
 
 function stepProjectiles(state: GameState, scale: number): void {
-  const p = state.player;
   const boxes = solidBoxes(state, false);
   for (const pr of state.projectiles) {
     if (pr.dead) continue;
@@ -752,15 +861,20 @@ function stepProjectiles(state: GameState, scale: number): void {
           if (dist(pr.x, pr.y, e.x, e.y) < e.r + 3) {
             pr.dead = true;
             const close = pr.kind === "shotgun" && dist(pr.x, pr.y, e.x, e.y) < 200;
-            if (e.state === "stunned") killEnemy(state, e, {});
-            else damageEnemy(state, e, { shotgunClose: close });
+            const by = state.players.find((o) => o.id === pr.owner) ?? state.player;
+            if (e.state === "stunned") killEnemy(state, e, { by });
+            else damageEnemy(state, e, { shotgunClose: close, by });
             break;
           }
         }
       } else {
-        if (dist(pr.x, pr.y, p.x, p.y) < p.r + 3) {
-          pr.dead = true;
-          hurtPlayer(state);
+        for (const pl of state.players) {
+          if (!isStanding(pl)) continue;
+          if (dist(pr.x, pr.y, pl.x, pl.y) < pl.r + 3) {
+            pr.dead = true;
+            hurtPlayer(state, pl);
+            break;
+          }
         }
       }
     }
@@ -784,15 +898,16 @@ function stepThrown(state: GameState, scale: number): void {
         if (e.state === "dead") continue;
         if (dist(t.x, t.y, e.x, e.y) < e.r + 6) {
           landed = true;
-          if (state.mask === "viper" && e.kind !== "bruiser") {
-            killEnemy(state, e, { byThrow: true, style: 60 });
+          const by = state.players.find((o) => o.id === t.owner) ?? state.player;
+          if (t.ownerMask === "viper" && e.kind !== "bruiser") {
+            killEnemy(state, e, { byThrow: true, style: 60, by });
           } else if (e.kind === "bruiser") {
             e.disarmed = true;
             e.weapon = held("fists");
-            stunEnemy(state, e, 170);
+            stunEnemy(state, e, 170, by);
             state.combo.score += 40;
           } else {
-            stunEnemy(state, e, 170);
+            stunEnemy(state, e, 170, by);
             state.combo.score += 30;
             state.combo.stylePoints += 30;
           }

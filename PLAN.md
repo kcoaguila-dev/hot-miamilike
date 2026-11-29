@@ -51,18 +51,47 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
 
 ## Known greybox simplifications (honest list)
 
-- Enemy "lost sight" behaviour walks toward the player's current position
-  (no last-known-position memory yet).
-- Flanker anti-camper route is a beeline/arc, not true alternate-corridor
-  pathfinding (no navmesh/BFS yet).
+- Enemy "lost sight" behaviour hunts the last-seen position via the flow
+  field, scans ~1.2s, then returns to patrol (quality pass, ef501eb).
+- Alert routing uses a BFS flow field (multi-source in co-op); the flanker
+  still arcs rather than taking a true alternate corridor.
 - Sound propagation is segment-blocked (walls/closed doors), not a true
   BFS grid over rooms.
 - A naive beeline bot stalls against partitions (1/5 kills on Floor 1 in a
   120 s soak, no deaths) — automated playtests need flow-field pathfinding
   toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
 - Sprites are vector greybox; PixelLab pass is Phase 4.
-- No gamepad input yet (Phase 4).
+- Gamepad input exists for Player 2 (twin-stick); P1 gamepad not wired.
 - Phone touch controls added 2026-11-29 (Kazuo's request): landscape-first
   dual virtual sticks (left move, right aim + push-to-fire) and DASH /
   FOCUS / KICK·E / THROW / R buttons, shown only on touch devices, with a
   portrait rotate hint. Not yet verified on a real phone.
+
+## 2P local co-op (2026-11-29, Kazuo's call after the web survey)
+
+Hotline Miami never shipped co-op (fans modded it in, revive + per-player
+masks first); God's Trigger is the genre's co-op template. Velvet Trigger's
+floors are single-screen, so the shared-camera problem does not exist here.
+
+- Drop-in: J key or any gamepad press during play spawns P2 beside P1 with
+  the next mask in the cycle (per-player masks = per-player perks: dash
+  cooldown, Ghost noise, Ram door launches, Viper throws all follow the
+  acting player's mask; kill credit/focus/dash-reset follow the actor too,
+  including projectile owner).
+- P2 controls: keyboard Arrows + , (fire) . (dash) / (throw) M (interact)
+  N (focus) — aim follows movement facing; or gamepad twin-stick (RT/RB
+  fire, A interact, B/LB dash, X throw, LT focus, Start restart on the
+  death screen). When co-op is active the arrows stop driving P1.
+- Downed, not dead: a lethal hit downs a player while a partner stands.
+  10s bleed-out (ring UI drains white→red); standing within 48px for 1.5s
+  revives with 1.5s i-frames. Bleed-out = out for the floor; the run ends
+  only when nobody is left standing. Solo is unchanged: one hit, dead.
+- Enemies target the nearest SEEN standing player; downed players are
+  never targeted; the flow field is multi-source (nearest player wins);
+  the marksman telegraph tracks its actual target.
+- Score/combo are shared team values. Deaths count team wipes.
+- Tests: tests/coop.test.ts (12) — join, aliasing, determinism, targeting,
+  downed/revive/decay/bleed-out/wipe rules. 44 tests total, all green.
+- NOT done: 3–4 players, online co-op, P2 mask picker on the title screen
+  (P2 gets the next mask in the cycle), P1 gamepad, enemy count scaling
+  for 2P (same rooms for now — evaluate after a real couch session).

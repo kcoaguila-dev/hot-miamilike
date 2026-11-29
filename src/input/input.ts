@@ -16,6 +16,14 @@ export class Input {
   private throwLatch = false;
   private interactLatch = false;
   private dashLatch = false;
+  // Player 2 on keyboard: arrows move, aim follows movement facing.
+  /** Set by main when co-op is active: arrows belong to P2, not P1. */
+  coopMode = false;
+  joinPressed = false;
+  private p2Aim = -Math.PI / 2;
+  private p2ThrowLatch = false;
+  private p2InteractLatch = false;
+  private p2DashLatch = false;
   restartPressed = false;
   pausePressed = false;
   confirmPressed = false;
@@ -27,6 +35,10 @@ export class Input {
       if (e.code === "KeyE") this.interactLatch = true;
       if (e.code === "Space") { this.dashLatch = true; e.preventDefault(); }
       if (e.code === "KeyR") this.restartPressed = true;
+      if (e.code === "KeyJ") this.joinPressed = true;
+      if (e.code === "Period") this.p2DashLatch = true;
+      if (e.code === "Slash") this.p2ThrowLatch = true;
+      if (e.code === "KeyM") this.p2InteractLatch = true;
       if (e.code === "Escape" || e.code === "KeyP") this.pausePressed = true;
       if (e.code === "Enter") this.confirmPressed = true;
     });
@@ -98,10 +110,10 @@ export class Input {
   /** Build the sim input for this tick. Aim is resolved in main (needs camera). */
   frame(aimAngle: number): InputFrame {
     let mx = 0; let my = 0;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) mx -= 1;
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) mx += 1;
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) my -= 1;
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) my += 1;
+    if (this.keys.has("KeyA") || (!this.coopMode && this.keys.has("ArrowLeft"))) mx -= 1;
+    if (this.keys.has("KeyD") || (!this.coopMode && this.keys.has("ArrowRight"))) mx += 1;
+    if (this.keys.has("KeyW") || (!this.coopMode && this.keys.has("ArrowUp"))) my -= 1;
+    if (this.keys.has("KeyS") || (!this.coopMode && this.keys.has("ArrowDown"))) my += 1;
     if (mx === 0 && my === 0 && (this.touchMove.x !== 0 || this.touchMove.y !== 0)) {
       mx = this.touchMove.x; my = this.touchMove.y;
     }
@@ -120,6 +132,30 @@ export class Input {
     return f;
   }
 
+  /** Player 2 keyboard frame: arrows + , . / M N. Aim = movement facing. */
+  frame2(): InputFrame {
+    let mx = 0; let my = 0;
+    if (this.keys.has("ArrowLeft")) mx -= 1;
+    if (this.keys.has("ArrowRight")) mx += 1;
+    if (this.keys.has("ArrowUp")) my -= 1;
+    if (this.keys.has("ArrowDown")) my += 1;
+    if (mx !== 0 || my !== 0) this.p2Aim = Math.atan2(my, mx);
+    const f: InputFrame = {
+      moveX: mx, moveY: my,
+      aimAngle: this.p2Aim,
+      fire: this.keys.has("Comma"),
+      throwPressed: this.p2ThrowLatch,
+      interactPressed: this.p2InteractLatch,
+      dashPressed: this.p2DashLatch,
+      focusHeld: this.keys.has("KeyN"),
+    };
+    this.p2ThrowLatch = false;
+    this.p2InteractLatch = false;
+    this.p2DashLatch = false;
+    return f;
+  }
+
+  consumeJoin(): boolean { const r = this.joinPressed; this.joinPressed = false; return r; }
   consumeRestart(): boolean { const r = this.restartPressed; this.restartPressed = false; return r; }
   consumePause(): boolean { const r = this.pausePressed; this.pausePressed = false; return r; }
   consumeConfirm(): boolean { const r = this.confirmPressed; this.confirmPressed = false; return r; }

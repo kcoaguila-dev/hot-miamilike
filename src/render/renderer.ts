@@ -237,24 +237,33 @@ export class Renderer {
       }
     }
 
-    // Player (Layer 2) + dash ghosts.
-    if (!p.dead) {
-      if (p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, life: 10 });
-      for (const gh of this.ghosts) g2.circle(ox + gh.x, oy + gh.y, p.r).fill({ color: 0x9aa3b2, alpha: gh.life / 30 });
-      this.ghosts = this.ghosts.filter((gh) => (gh.life -= 1) > 0);
-      const px = ox + p.x;
-      const py = oy + p.y;
-      g2.circle(px, py, p.r).fill(0xf2f4f8);
-      g2.circle(px, py, p.r).stroke({ width: 2, color: 0x0d0b14 });
-      // Mask crest: two small horns — the player silhouette is never an enemy's.
-      g2.poly([px - 9, py - 9, px - 13, py - 17, px - 4, py - 12]).fill(0xf2f4f8);
-      g2.poly([px + 9, py - 9, px + 13, py - 17, px + 4, py - 12]).fill(0xf2f4f8);
-      const wx = px + Math.cos(p.aim) * (p.r + 12);
-      const wy = py + Math.sin(p.aim) * (p.r + 12);
-      if (p.swingTicks > 0) {
-        g2.moveTo(px, py).arc(px, py, 52, p.aim - 0.9, p.aim + 0.9).stroke({ width: 5, color: 0xd8d3c8, alpha: 0.9 });
-      } else {
-        g2.moveTo(px, py).lineTo(wx, wy).stroke({ width: 5, color: 0x1c1a24 });
+    // Players (Layer 2) + dash ghosts. P1 is white, P2 teal with a tag —
+    // two silhouettes a couch pair can never confuse.
+    for (const gh of this.ghosts) g2.circle(ox + gh.x, oy + gh.y, 14).fill({ color: 0x9aa3b2, alpha: gh.life / 30 });
+    this.ghosts = this.ghosts.filter((gh) => (gh.life -= 1) > 0);
+    for (const pl of state.players) {
+      if (pl.dead) continue;
+      const px = ox + pl.x;
+      const py = oy + pl.y;
+      const isP2 = pl.id === 2;
+      const bodyCol = pl.downed ? 0x8a8f9c : isP2 ? 0xa8ecdf : 0xf2f4f8;
+      if (pl.dashTicks > 0 && !pl.downed) this.ghosts.push({ x: pl.x, y: pl.y, life: 10 });
+      g2.circle(px, py, pl.r).fill(bodyCol);
+      g2.circle(px, py, pl.r).stroke({ width: 2, color: 0x0d0b14 });
+      // Mask crest: two small horns — a player silhouette is never an enemy's.
+      g2.poly([px - 9, py - 9, px - 13, py - 17, px - 4, py - 12]).fill(bodyCol);
+      g2.poly([px + 9, py - 9, px + 13, py - 17, px + 4, py - 12]).fill(bodyCol);
+      if (isP2) {
+        g2.poly([px - 5, py - 30, px + 5, py - 30, px, py - 23]).fill(0x2ee6a8);
+      }
+      if (!pl.downed) {
+        const wx = px + Math.cos(pl.aim) * (pl.r + 12);
+        const wy = py + Math.sin(pl.aim) * (pl.r + 12);
+        if (pl.swingTicks > 0) {
+          g2.moveTo(px, py).arc(px, py, 52, pl.aim - 0.9, pl.aim + 0.9).stroke({ width: 5, color: 0xd8d3c8, alpha: 0.9 });
+        } else {
+          g2.moveTo(px, py).lineTo(wx, wy).stroke({ width: 5, color: 0x1c1a24 });
+        }
       }
     }
 
@@ -277,9 +286,9 @@ export class Renderer {
     for (const e of state.enemies) {
       if (e.kind === "marksman" && e.laserTicks > 0 && e.state === "alert") {
         const lock = 1 - e.laserTicks / 21;
-        fx.moveTo(ox + e.x, oy + e.y).lineTo(ox + p.x, oy + p.y)
+        fx.moveTo(ox + e.x, oy + e.y).lineTo(ox + e.lastSeenX, oy + e.lastSeenY)
           .stroke({ width: 1 + lock * 2, color: 0xff2d78, alpha: 0.35 + lock * 0.6 });
-        fx.circle(ox + p.x, oy + p.y, 5 + lock * 3).stroke({ width: 1, color: 0xff2d78, alpha: 0.85 });
+        fx.circle(ox + e.lastSeenX, oy + e.lastSeenY, 5 + lock * 3).stroke({ width: 1, color: 0xff2d78, alpha: 0.85 });
       }
     }
     // WP-07: stunned = bright white/amber rim + rotating stars, full chroma,
@@ -296,8 +305,26 @@ export class Renderer {
       }
     }
     // Focus ring + dash i-frame ring (signal, not decoration).
-    if (!p.dead && state.focusActive) fx.circle(ox + p.x, oy + p.y, p.r + 9).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.6 });
-    if (!p.dead && p.iframes > 0 && p.dashTicks <= 0) fx.circle(ox + p.x, oy + p.y, p.r + 5).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.5 });
+    for (const pl of state.players) {
+      if (pl.dead || pl.downed) continue;
+      if (state.focusActive) fx.circle(ox + pl.x, oy + pl.y, pl.r + 9).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.6 });
+      if (pl.iframes > 0 && pl.dashTicks <= 0) fx.circle(ox + pl.x, oy + pl.y, pl.r + 5).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.5 });
+    }
+    // Downed players: bleed-out ring (white draining to red) + gold revive
+    // progress — the co-op rescue must read at a glance across the room.
+    for (const pl of state.players) {
+      if (!pl.downed) continue;
+      const frac = Math.max(0, pl.downedTicks / 600);
+      const col = frac > 0.35 ? 0xffffff : 0xff3355;
+      fx.moveTo(ox + pl.x + 22, oy + pl.y)
+        .arc(ox + pl.x, oy + pl.y, 22, 0, Math.max(0.01, frac * Math.PI * 2))
+        .stroke({ width: 3, color: col, alpha: 0.95 });
+      if (pl.reviveTicks > 0) {
+        fx.moveTo(ox + pl.x + 16, oy + pl.y)
+          .arc(ox + pl.x, oy + pl.y, 16, 0, (pl.reviveTicks / 90) * Math.PI * 2)
+          .stroke({ width: 3, color: 0xffd166, alpha: 0.95 });
+      }
+    }
     // Projectiles: tracer streak + neon head with halo (playtest finding:
     // bare 3.5px dots were unreadable at speed — enemy fire must be seen).
     for (const pr of state.projectiles) {

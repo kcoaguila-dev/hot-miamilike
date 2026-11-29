@@ -3,8 +3,9 @@
 // snapshot (<100ms, music untouched because audio lives outside the sim).
 import { AudioEngine } from "./audio/audio.js";
 import { Input } from "./input/input.js";
+import { GamepadP2 } from "./input/gamepad.js";
 import { Renderer } from "./render/renderer.js";
-import { createGame, gradeFor, MASKS, restoreSnapshot, takeSnapshot, step } from "./sim/sim.js";
+import { addPlayer, createGame, gradeFor, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
 
@@ -13,6 +14,21 @@ const $ = (id: string) => document.getElementById(id)!;
 const renderer = new Renderer();
 const audio = new AudioEngine();
 const input = new Input();
+const pad2 = new GamepadP2();
+const MASK_ORDER: MaskId[] = ["viper", "ram", "ghost", "chronos"];
+
+/** Drop-in co-op: J key or any gamepad press spawns P2 with the next mask. */
+function tryJoin(): void {
+  if (state.players.length >= 2 || state.phase !== "playing") return;
+  const padJoin = pad2.connected && pad2.anyPressed;
+  if (!input.consumeJoin() && !padJoin) return;
+  const next = MASK_ORDER[(MASK_ORDER.indexOf(state.mask) + 1) % MASK_ORDER.length]!;
+  const p2 = addPlayer(state, next);
+  if (p2) {
+    input.coopMode = true;
+    showBanner(`P2 JOINED — ${MASKS[p2.mask].name.toUpperCase()}`);
+  }
+}
 
 let mask: MaskId = "viper";
 let state: GameState = createGame(mask);
@@ -103,6 +119,8 @@ function handleEvents(): void {
       case "kill": audio.kill(); hitstop = Math.max(hitstop, 3); break;
       case "execute": audio.kill(); hitstop = Math.max(hitstop, 4); break;
       case "playerDead": audio.death(); $("dead").classList.remove("hidden"); break;
+      case "playerDowned": audio.stun(); hitstop = Math.max(hitstop, 2); showBanner(`P${ev.playerId} DOWN — REACH THEM!`); break;
+      case "playerRevived": audio.pickup(); showBanner(`P${ev.playerId} IS BACK UP`); break;
       case "pickup": audio.pickup(); break;
       case "dash": audio.dash(); break;
       case "floorClear": showClear(); break;
@@ -132,6 +150,16 @@ function updateHud(): void {
   const w = state.player.weapon;
   $("hud-weapon").textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
   ($("hud-focus") as HTMLElement).style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
+  const hud2 = $("hud-p2");
+  const p2 = state.players[1];
+  if (p2) {
+    hud2.classList.remove("hidden");
+    hud2.textContent = p2.gone
+      ? `P2 ${p2.mask.toUpperCase()} — OUT FOR THIS FLOOR`
+      : p2.downed
+        ? `P2 ${p2.mask.toUpperCase()} — DOWN! ${(p2.downedTicks / 60).toFixed(0)}s`
+        : `P2 ${p2.mask.toUpperCase()} · ${p2.weapon.kind === "fists" ? "FISTS" : `${p2.weapon.kind.toUpperCase()} ${p2.weapon.ammo < 0 ? "∞" : p2.weapon.ammo}`}`;
+  } else hud2.classList.add("hidden");
   updatePrompt();
 }
 
@@ -153,6 +181,16 @@ function updatePrompt(): void {
   if (!text) {
     for (const e of state.enemies) {
       if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key} EXECUTE`; break; }
+    }
+  }
+  // Co-op rescue outranks everything: a downed partner is the loudest fact.
+  for (const pl of state.players) {
+    if (!pl.downed) continue;
+    const partner = state.players.find((o) => o.id !== pl.id);
+    if (partner && isStanding(partner)) {
+      text = Math.hypot(partner.x - pl.x, partner.y - pl.y) < REVIVE_RANGE
+        ? `REVIVING P${pl.id}… HOLD POSITION`
+        : `P${pl.id} IS DOWN — ${(pl.downedTicks / 60).toFixed(0)}s TO REACH THEM`;
     }
   }
   if (!text) {
@@ -184,7 +222,7 @@ async function boot(): Promise<void> {
 
     if (started && !paused) {
       if (input.consumePause()) { paused = true; $("pause").classList.remove("hidden"); }
-      if (state.phase === "dead" && input.consumeRestart()) restartFloor();
+      if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart())) restartFloor();
       else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
       if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
 
@@ -202,7 +240,9 @@ async function boot(): Promise<void> {
           const aim = input.touchAim.active
             ? input.touchAim.angle
             : Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
-          step(state, input.frame(aim));
+          tryJoin();
+          const f2 = pad2.connected ? pad2.frame() : input.frame2();
+          step(state, input.frame(aim), f2);
           handleEvents();
         }
         if (n === 5) acc = 0;
