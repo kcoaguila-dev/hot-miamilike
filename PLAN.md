@@ -17,10 +17,15 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
 - [x] **Phase 3 — Rooms, masks & loop.** 3 handcrafted floors (Lobby → Velvet
   Club → Penthouse Vault), 4 masks, combo/style scoring with C–S+ grades,
   instant R restart without music reset, floor-clear summaries.
-- [ ] **Phase 4 — Juice, art & polish.** PixelLab top-down sprites (8-dir
-  characters, weapons, tiles), richer hitstop/shake tuning, casing/blood
-  decal polish, full accessibility menu (rebinding, high-contrast bullets),
-  gamepad support, Endless Remix mode, bot playtest + browser verification.
+- [~] **Phase 4 — Juice, art & polish.** Done in code: WP-12 layer
+  desaturation filters (L1/L2 filtered, L3 full chroma), WP-09 paletteId
+  per floor (steel/indigo/alabaster), WP-07 stunned-vs-dead contrast rule
+  (dark corpse under crimson decal; white/amber rim + stars on stunned),
+  WP-13 silhouette-first greybox archetypes + PixelLab prompt pack
+  (docs/pixellab-silhouette-prompts.md). Still open: actual PixelLab sprite
+  generation (needs a token / go-ahead), richer hitstop tuning, full
+  accessibility/rebinding menu, gamepad support, Endless Remix mode,
+  browser playtest verification.
 
 ## Known greybox simplifications (honest list)
 

@@ -48,6 +48,7 @@ export function createGame(mask: MaskId, seed = 1987, floorIndex = 0, carryScore
     floorIndex,
     phase: "playing",
     mask,
+    paletteId: def.paletteId,
     seed,
     rng,
     worldW: def.worldW,

@@ -1,34 +1,57 @@
-// Renderer: pure view of sim state. Greybox vector art in the 3-layer
-// readability scheme — muted synth-noir floors (L1), high-contrast
-// silhouettes + crimson decals (L2), neon bullets/lasers/stun stars (L3).
-import { Application, Graphics } from "pixi.js";
+// Renderer: pure view of sim state, organised in three Pixi containers
+// (WP-12). Layer 1 (floors/walls) and Layer 2 (actors/props) pass through
+// ColorMatrixFilter desaturation+contrast so every asset — greybox now,
+// PixelLab sprites later — inherits one monochrome grade. Layer 3 (blood,
+// casings, bullets, lasers, stun stars, reticle) is UNFILTERED: full-chroma
+// signal colors are the readability system (WP-07/WP-13).
+//
+// Floors are tinted per paletteId (WP-09): steel / indigo / alabaster.
+// Enemy archetypes read by SILHOUETTE, not jacket color (WP-13): shoulder
+// pads on the Bruiser, long barrel + visor on the Marksman, hood on the
+// Flanker, slim frame + bat on the Rusher.
+import { Application, ColorMatrixFilter, Container, Graphics } from "pixi.js";
 import type { GameState } from "../sim/types.js";
+import { LAYER_FILTERS, PALETTES } from "./layers.js";
 
 interface Decal { x: number; y: number; a: number; r: number; kind: "blood" | "casing" }
-interface Ghost { x: number; y: number; a: number; life: number }
+interface Ghost { x: number; y: number; life: number }
 
 const ENEMY_COLORS: Record<string, number> = {
   rusher: 0xff7847, grunt: 0xe8e3d8, shotgunner: 0xffc247, marksman: 0xc77dff, flanker: 0x47ffd7, bruiser: 0xff4757,
 };
 
+function layerFilter(spec: { saturate: number; contrast: number }): ColorMatrixFilter {
+  const f = new ColorMatrixFilter();
+  f.saturate(spec.saturate, false);
+  f.contrast(spec.contrast, true);
+  return f;
+}
+
 export class Renderer {
   app = new Application();
-  private world = new Graphics();
-  private decalG = new Graphics();
-  private fx = new Graphics();
+  private layer1 = new Container(); // floors / walls / doors / glass — filtered
+  private layer2 = new Container(); // actors / props / corpses — filtered
+  private layer3 = new Container(); // signal layer — never filtered
+  private g1 = new Graphics();
+  private g2 = new Graphics();
+  private g3 = new Graphics();
   decals: Decal[] = [];
   private ghosts: Ghost[] = [];
   camX = 0; camY = 0;
   shake = 0;
   shakeIntensity = 1;
   sway = true;
-  private flashTicks = 0;
-  private flashX = 0; private flashY = 0; private flashA = 0;
 
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ width: 1280, height: 800, background: 0x0d0b14, antialias: true });
     parent.appendChild(this.app.canvas);
-    this.app.stage.addChild(this.decalG, this.world, this.fx);
+    this.layer1.filters = [layerFilter(LAYER_FILTERS.layer1)];
+    this.layer2.filters = [layerFilter(LAYER_FILTERS.layer2)];
+    this.layer3.filters = []; // WP-12: Layer 3 stays at full chroma, always.
+    this.layer1.addChild(this.g1);
+    this.layer2.addChild(this.g2);
+    this.layer3.addChild(this.g3);
+    this.app.stage.addChild(this.layer1, this.layer2, this.layer3);
   }
 
   onEvents(state: GameState): void {
@@ -51,6 +74,7 @@ export class Renderer {
 
   draw(state: GameState, mouseX: number, mouseY: number): void {
     const p = state.player;
+    const pal = PALETTES[state.paletteId];
     // Cursor-lead camera, capped so the player never loses their own flank.
     const leadX = (mouseX - 640) * 0.16;
     const leadY = (mouseY - 400) * 0.16;
@@ -69,142 +93,169 @@ export class Renderer {
     } else this.shake = 0;
     const ox = -this.camX;
     const oy = -this.camY;
-    const swayA = this.sway && state.focusActive ? Math.sin(state.tick * 0.05) * 1.5 : 0;
 
-    const g = this.world;
+    // ---------- Layer 1: floor, walls, doors, glass (palette-tinted) ----------
+    const g = this.g1;
     g.clear();
-    // L1: floor.
-    g.rect(0, 0, 1280, 800).fill(0x17141f);
-    g.rect(ox, oy, state.worldW, state.worldH).fill(0x201c2c);
-    // Floor tile grid, subtle.
-    g.setStrokeStyle({ width: 1, color: 0x2a2438, alpha: 0.5 });
+    g.rect(0, 0, 1280, 800).fill(0x0d0b14);
+    g.rect(ox, oy, state.worldW, state.worldH).fill(pal.floor);
+    g.setStrokeStyle({ width: 1, color: pal.grid, alpha: 0.55 });
     for (let x = 0; x <= state.worldW; x += 80) g.moveTo(ox + x, oy).lineTo(ox + x, oy + state.worldH).stroke();
     for (let y = 0; y <= state.worldH; y += 80) g.moveTo(ox, oy + y).lineTo(ox + state.worldW, oy + y).stroke();
-
-    // Walls & glass.
     for (const w of state.walls) {
       if (w.glass) {
         if (w.broken) {
-          g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: 0x67e8f9, alpha: 0.12 });
+          g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.1 });
         } else {
-          g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: 0x67e8f9, alpha: 0.35 });
-          g.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1, color: 0xa5f3fc, alpha: 0.8 });
+          g.rect(ox + w.x, oy + w.y, w.w, w.h).fill({ color: pal.glass, alpha: 0.28 });
+          g.rect(ox + w.x, oy + w.y, w.w, w.h).stroke({ width: 1, color: pal.glassEdge, alpha: 0.7 });
         }
       } else {
-        g.rect(ox + w.x, oy + w.y, w.w, w.h).fill(0x3a3348);
-        g.rect(ox + w.x, oy + w.y, w.w, 3).fill(0x554a6e);
+        g.rect(ox + w.x, oy + w.y, w.w, w.h).fill(pal.wall);
+        g.rect(ox + w.x, oy + w.y, w.w, 3).fill(pal.wallTrim);
       }
     }
-    // Doors.
     for (const d of state.doors) {
       if (d.open) {
-        // Swung open: draw flat against the wall line.
-        if (d.vertical) g.rect(ox + d.x, oy + d.y - d.h + 6, d.w, 6).fill(0x8a6d3b);
-        else g.rect(ox + d.x - d.w + 6, oy + d.y, 6, d.h).fill(0x8a6d3b);
+        if (d.vertical) g.rect(ox + d.x, oy + d.y - d.h + 6, d.w, 6).fill(pal.door);
+        else g.rect(ox + d.x - d.w + 6, oy + d.y, 6, d.h).fill(pal.door);
       } else {
-        g.rect(ox + d.x, oy + d.y, d.w, d.h).fill(0xa67c3f);
-        g.rect(ox + d.x + 2, oy + d.y + 2, Math.max(1, d.w - 4), Math.max(1, d.h - 4)).stroke({ width: 1, color: 0xd9a45b });
+        g.rect(ox + d.x, oy + d.y, d.w, d.h).fill(pal.door);
+        g.rect(ox + d.x + 2, oy + d.y + 2, Math.max(1, d.w - 4), Math.max(1, d.h - 4)).stroke({ width: 1, color: pal.doorTrim });
       }
     }
 
-    // Decals (L2, baked under actors).
-    const dg = this.decalG;
-    dg.clear();
-    for (const d of this.decals) {
-      if (d.kind === "blood") dg.circle(ox + d.x, oy + d.y, d.r).fill({ color: 0x8f1020, alpha: 0.55 });
-      else dg.rect(ox + d.x, oy + d.y, 4, 2).fill({ color: 0xd9a45b, alpha: 0.8 });
-    }
-    // Corpses: low-contrast floor silhouettes (dead reads differently from stunned).
+    // ---------- Layer 2: corpses, props, actors (desaturated) ----------
+    const g2 = this.g2;
+    g2.clear();
+    // WP-07: the dead drop IMMEDIATELY into low-contrast dark greyscale —
+    // and they live in Layer 2, so the crimson blood decal (Layer 3) always
+    // renders on top of the body, never under it.
     for (const e of state.enemies) {
       if (e.state !== "dead") continue;
-      dg.circle(ox + e.x, oy + e.y, e.r).fill({ color: 0x241d2e, alpha: 0.9 });
-      dg.circle(ox + e.x, oy + e.y, e.r * 0.6).fill({ color: 0x5c1220, alpha: 0.5 });
+      g2.circle(ox + e.x, oy + e.y, e.r).fill({ color: 0x232028, alpha: 0.92 });
+      g2.circle(ox + e.x, oy + e.y, e.r * 0.55).fill({ color: 0x333039, alpha: 0.6 });
     }
-
-    // Floor weapons.
+    // Floor weapons / thrown weapons (props).
     for (const fw of state.floorWeapons) {
       const melee = fw.weapon.kind === "bat" || fw.weapon.kind === "knife" || fw.weapon.kind === "fists";
-      g.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
-      g.circle(ox + fw.x, oy + fw.y, 13).stroke({ width: 1, color: 0xffffff, alpha: 0.25 });
+      g2.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
+      g2.circle(ox + fw.x, oy + fw.y, 13).stroke({ width: 1, color: 0xffffff, alpha: 0.25 });
     }
-    // Thrown weapons in flight.
-    for (const t of state.thrown) {
-      g.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xffd166);
-    }
+    for (const t of state.thrown) g2.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xd8cfc0);
 
-    // Marksman laser telegraph (L3): thin tracking line that thickens as it locks.
-    for (const e of state.enemies) {
-      if (e.kind === "marksman" && e.laserTicks > 0 && e.state === "alert") {
-        const lock = 1 - e.laserTicks / 21;
-        g.moveTo(ox + e.x, oy + e.y).lineTo(ox + p.x, oy + p.y)
-          .stroke({ width: 1 + lock * 2, color: 0xff2d78, alpha: 0.35 + lock * 0.6 });
-        g.circle(ox + p.x, oy + p.y, 5 + lock * 3).stroke({ width: 1, color: 0xff2d78, alpha: 0.8 });
-      }
-    }
-
-    // Enemies (L2 silhouettes + direction gun line).
+    // Enemies — silhouette-first (WP-13).
     for (const e of state.enemies) {
       if (e.state === "dead") continue;
-      const ex = ox + e.x + swayA * 0;
+      const ex = ox + e.x;
       const ey = oy + e.y;
       const col = ENEMY_COLORS[e.kind] ?? 0xffffff;
       if (e.state === "stunned") {
-        g.circle(ex, ey, e.r).fill(0x6b6472);
-        // Bright stun stars overhead — stunned must never read as dead.
-        for (let i = 0; i < 3; i++) {
-          const a = state.tick * 0.09 + (i * Math.PI * 2) / 3;
-          const sx = ex + Math.cos(a) * 12;
-          const sy = ey - e.r - 8 + Math.sin(a) * 3;
-          g.star(sx, sy, 4, 5, 2).fill(0xffe74c);
-        }
-        // Crawl: stunned enemies drag slightly toward cover — visual only wobble.
-        g.circle(ex, ey, e.r * 0.5).fill(0x8f8896);
+        // Crawling grey body in Layer 2; the bright rim + stars are Layer 3.
+        g2.circle(ex, ey, e.r).fill(0x6b6472);
+        g2.circle(ex + 3, ey + 2, e.r * 0.5).fill(0x8f8896);
+        continue;
+      }
+      const aimX = Math.cos(e.aim);
+      const aimY = Math.sin(e.aim);
+      // Per-archetype silhouette accents.
+      if (e.kind === "bruiser") {
+        // Wide shoulder pads perpendicular to aim + armor ring.
+        const px = -aimY; const py = aimX;
+        g2.rect(ex + px * 15 - 7, ey + py * 15 - 7, 14, 14).fill(0xb8c0cc);
+        g2.rect(ex - px * 15 - 7, ey - py * 15 - 7, 14, 14).fill(0xb8c0cc);
+        g2.circle(ex, ey, e.r + 4).stroke({ width: 3, color: 0xb8c0cc, alpha: 0.9 });
+      }
+      if (e.kind === "flanker") {
+        // Hood: a cone trailing behind the head.
+        g2.poly([ex - aimX * 6 - (-aimY) * 10, ey - aimY * 6 - aimX * 10, ex - aimX * 20, ey - aimY * 20, ex - aimX * 6 + (-aimY) * 10, ey - aimY * 6 + aimX * 10]).fill(col);
+      }
+      if (e.kind === "rusher") {
+        // Slim frame: inner darker core makes the outline read thinner.
+        g2.circle(ex, ey, e.r).fill(col);
+        g2.circle(ex, ey, e.r - 5).fill({ color: 0x1c1a24, alpha: 0.35 });
       } else {
-        g.circle(ex, ey, e.r).fill(col);
-        g.circle(ex, ey, e.r).stroke({ width: 2, color: 0x0d0b14, alpha: 0.6 });
-        if (e.kind === "bruiser") {
-          g.circle(ex, ey, e.r + 4).stroke({ width: 3, color: 0xb8c0cc, alpha: 0.9 });
-          // HP pips for the armored bruiser.
-          for (let i = 0; i < e.hp; i++) g.rect(ex - 12 + i * 9, ey - e.r - 12, 7, 4).fill(0xff4757);
-        }
-        const gx = ex + Math.cos(e.aim) * (e.r + 10);
-        const gy = ey + Math.sin(e.aim) * (e.r + 10);
-        g.moveTo(ex, ey).lineTo(gx, gy).stroke({ width: 4, color: 0x22202a });
+        g2.circle(ex, ey, e.r).fill(col);
+      }
+      g2.circle(ex, ey, e.r).stroke({ width: 2, color: 0x0d0b14, alpha: 0.6 });
+      // Weapon silhouette: length/thickness IS the archetype tell.
+      const gunLen = e.kind === "marksman" ? e.r + 26 : e.kind === "shotgunner" ? e.r + 14 : e.kind === "rusher" ? e.r + 12 : e.r + 10;
+      const gunW = e.kind === "shotgunner" || e.kind === "bruiser" ? 6 : e.kind === "rusher" ? 5 : 4;
+      g2.moveTo(ex, ey).lineTo(ex + aimX * gunLen, ey + aimY * gunLen).stroke({ width: gunW, color: 0x22202a });
+      if (e.kind === "marksman") {
+        // Visor: bright slit across the face, perpendicular to aim.
+        g2.moveTo(ex + aimX * 6 - (-aimY) * 6, ey + aimY * 6 - aimX * 6)
+          .lineTo(ex + aimX * 6 + (-aimY) * 6, ey + aimY * 6 + aimX * 6)
+          .stroke({ width: 3, color: 0xe8f6ff });
+      }
+      if (e.kind === "bruiser") {
+        for (let i = 0; i < e.hp; i++) g2.rect(ex - 12 + i * 9, ey - e.r - 14, 7, 4).fill(0xd8d3c8);
       }
     }
 
-    // Player.
+    // Player (Layer 2) + dash ghosts.
     if (!p.dead) {
-      if (p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, a: p.aim, life: 10 });
-      for (const gh of this.ghosts) g.circle(ox + gh.x, oy + gh.y, p.r).fill({ color: 0x22d3ee, alpha: gh.life / 28 });
+      if (p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, life: 10 });
+      for (const gh of this.ghosts) g2.circle(ox + gh.x, oy + gh.y, p.r).fill({ color: 0x9aa3b2, alpha: gh.life / 30 });
       this.ghosts = this.ghosts.filter((gh) => (gh.life -= 1) > 0);
       const px = ox + p.x;
       const py = oy + p.y;
-      if (p.iframes > 0 && p.dashTicks <= 0) g.circle(px, py, p.r + 5).stroke({ width: 1, color: 0x22d3ee, alpha: 0.5 });
-      g.circle(px, py, p.r).fill(0xf43f5e);
-      g.circle(px, py, p.r).stroke({ width: 2, color: 0xfff1f2 });
-      // Weapon / swing arc.
+      g2.circle(px, py, p.r).fill(0xf2f4f8);
+      g2.circle(px, py, p.r).stroke({ width: 2, color: 0x0d0b14 });
+      // Mask crest: two small horns — the player silhouette is never an enemy's.
+      g2.poly([px - 9, py - 9, px - 13, py - 17, px - 4, py - 12]).fill(0xf2f4f8);
+      g2.poly([px + 9, py - 9, px + 13, py - 17, px + 4, py - 12]).fill(0xf2f4f8);
       const wx = px + Math.cos(p.aim) * (p.r + 12);
       const wy = py + Math.sin(p.aim) * (p.r + 12);
       if (p.swingTicks > 0) {
-        g.moveTo(px, py).arc(px, py, 52, p.aim - 0.9, p.aim + 0.9).stroke({ width: 5, color: 0xfff7cc, alpha: 0.85 });
+        g2.moveTo(px, py).arc(px, py, 52, p.aim - 0.9, p.aim + 0.9).stroke({ width: 5, color: 0xd8d3c8, alpha: 0.9 });
       } else {
-        g.moveTo(px, py).lineTo(wx, wy).stroke({ width: 5, color: 0x1c1a24 });
+        g2.moveTo(px, py).lineTo(wx, wy).stroke({ width: 5, color: 0x1c1a24 });
       }
-      if (state.focusActive) g.circle(px, py, p.r + 9).stroke({ width: 1, color: 0x22d3ee, alpha: 0.35 });
     }
 
-    // Projectiles (L3 neon).
-    const fx = this.fx;
+    // ---------- Layer 3: signal (UNFILTERED, full chroma) ----------
+    const fx = this.g3;
     fx.clear();
+    // Blood + brass decals ABOVE corpses (WP-07 ordering guarantee).
+    for (const d of this.decals) {
+      if (d.kind === "blood") fx.circle(ox + d.x, oy + d.y, d.r).fill({ color: 0xd90429, alpha: 0.6 });
+      else fx.rect(ox + d.x, oy + d.y, 4, 2).fill({ color: 0xffc300, alpha: 0.9 });
+    }
+    // Marksman laser telegraph: thin tracking line thickening as it locks.
+    for (const e of state.enemies) {
+      if (e.kind === "marksman" && e.laserTicks > 0 && e.state === "alert") {
+        const lock = 1 - e.laserTicks / 21;
+        fx.moveTo(ox + e.x, oy + e.y).lineTo(ox + p.x, oy + p.y)
+          .stroke({ width: 1 + lock * 2, color: 0xff2d78, alpha: 0.35 + lock * 0.6 });
+        fx.circle(ox + p.x, oy + p.y, 5 + lock * 3).stroke({ width: 1, color: 0xff2d78, alpha: 0.85 });
+      }
+    }
+    // WP-07: stunned = bright white/amber rim + rotating stars, full chroma,
+    // so a stunned enemy can never be lost on a dark floor or read as dead.
+    for (const e of state.enemies) {
+      if (e.state !== "stunned") continue;
+      const ex = ox + e.x;
+      const ey = oy + e.y;
+      fx.circle(ex, ey, e.r + 3).stroke({ width: 3, color: 0xffffff, alpha: 0.95 });
+      fx.circle(ex, ey, e.r + 6).stroke({ width: 2, color: 0xffb020, alpha: 0.8 });
+      for (let i = 0; i < 3; i++) {
+        const a = state.tick * 0.09 + (i * Math.PI * 2) / 3;
+        fx.star(ex + Math.cos(a) * 13, ey - e.r - 9 + Math.sin(a) * 3, 4, 5.5, 2.2).fill(0xffe74c);
+      }
+    }
+    // Focus ring + dash i-frame ring (signal, not decoration).
+    if (!p.dead && state.focusActive) fx.circle(ox + p.x, oy + p.y, p.r + 9).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.6 });
+    if (!p.dead && p.iframes > 0 && p.dashTicks <= 0) fx.circle(ox + p.x, oy + p.y, p.r + 5).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.5 });
+    // Projectiles: neon with halo + high-contrast outline (WP-13 peripheral test).
     for (const pr of state.projectiles) {
-      const col = pr.kind === "laser" ? 0xff2d78 : pr.friendly ? 0x67e8f9 : 0xffb020;
-      fx.circle(ox + pr.x, oy + pr.y, pr.kind === "laser" ? 4 : 3).fill(col);
-      fx.circle(ox + pr.x, oy + pr.y, 7).fill({ color: col, alpha: 0.25 });
+      const col = pr.kind === "laser" ? 0xff2d78 : pr.friendly ? 0x00e5ff : 0xffb020;
+      fx.circle(ox + pr.x, oy + pr.y, pr.kind === "laser" ? 4.5 : 3.5).fill(col);
+      fx.circle(ox + pr.x, oy + pr.y, pr.kind === "laser" ? 4.5 : 3.5).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
+      fx.circle(ox + pr.x, oy + pr.y, 8).fill({ color: col, alpha: 0.22 });
     }
     // Aim reticle.
-    fx.circle(mouseX, mouseY, 7).stroke({ width: 2, color: 0x67e8f9 });
-    fx.circle(mouseX, mouseY, 1.5).fill(0x67e8f9);
-    if (this.flashTicks > 0) { this.flashTicks -= 1; void this.flashX; void this.flashY; void this.flashA; }
+    fx.circle(mouseX, mouseY, 7).stroke({ width: 2, color: 0x00e5ff });
+    fx.circle(mouseX, mouseY, 1.5).fill(0x00e5ff);
   }
 }

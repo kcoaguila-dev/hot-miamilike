@@ -2,6 +2,8 @@
 // DOM, PixiJS, or use Math.random()/Date.now(). Fixed 60 Hz tick.
 
 export type MaskId = "viper" | "ram" | "ghost" | "chronos";
+/** WP-09: monochrome palette identity per floor (renderer maps id → colors). */
+export type PaletteId = "steel" | "indigo" | "alabaster";
 export type WeaponKind = "fists" | "bat" | "knife" | "pistol" | "suppressed" | "smg" | "shotgun" | "laser";
 export type EnemyKind = "rusher" | "grunt" | "shotgunner" | "marksman" | "flanker" | "bruiser";
 export type EnemyState = "patrol" | "alert" | "stunned" | "dead";
@@ -132,6 +134,7 @@ export interface GameState {
   floorIndex: number;
   phase: Phase;
   mask: MaskId;
+  paletteId: PaletteId;
   seed: number;
   rng: { s: number };
   worldW: number; worldH: number;
@@ -156,6 +159,8 @@ export type Snapshot = Omit<GameState, "events">;
 
 export interface FloorDef {
   name: string;
+  /** WP-09: distinct monochrome tint per floor. */
+  paletteId: PaletteId;
   worldW: number; worldH: number;
   playerStart: { x: number; y: number };
   walls: { x: number; y: number; w: number; h: number; glass?: boolean }[];

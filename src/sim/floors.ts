@@ -16,6 +16,7 @@ const border = [
 export const FLOORS: FloorDef[] = [
   {
     name: "Floor 1 — Entry Lobby",
+    paletteId: "steel",
     worldW: W, worldH: H,
     playerStart: { x: 140, y: 660 },
     walls: [
@@ -55,6 +56,7 @@ export const FLOORS: FloorDef[] = [
   },
   {
     name: "Floor 2 — Velvet Club",
+    paletteId: "indigo",
     worldW: W, worldH: H,
     playerStart: { x: 120, y: 120 },
     walls: [
@@ -99,6 +101,7 @@ export const FLOORS: FloorDef[] = [
   },
   {
     name: "Floor 3 — Penthouse Vault",
+    paletteId: "alabaster",
     worldW: W, worldH: H,
     playerStart: { x: 640, y: 700 },
     walls: [
