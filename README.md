@@ -1,5 +1,7 @@
 # VELVET TRIGGER
 
+## ▶ [Play Velvet Trigger in your browser](https://kcoaguila-dev.github.io/hot-miamilike/)
+
 A top-down, one-hit-kill lethal-action shooter for the browser. Breach a room,
 chain melee, gunfire and weapon throws, bend time with Reflex Focus, and clear
 a 3-floor contract — then do it faster. Death restarts the floor in under
