@@ -2,8 +2,8 @@
 // and keybind conflict resolution (swap rule).
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_BINDS, DEFAULT_SETTINGS, loadSettings, rebind, resetBinds,
-  saveSettings, SETTINGS_KEY, type StorageLike,
+  DEFAULT_BINDS, DEFAULT_PAD_BINDS, DEFAULT_SETTINGS, loadSettings, rebind,
+  rebindPad, resetBinds, saveSettings, SETTINGS_KEY, type StorageLike,
 } from "../src/ui/settings.js";
 
 class FakeStorage implements StorageLike {
@@ -105,5 +105,29 @@ describe("resetBinds", () => {
     b.up = "KeyZ";
     expect(DEFAULT_BINDS.up).toBe("KeyW");
     expect(resetBinds().up).toBe("KeyW");
+  });
+});
+
+describe("gamepad bindings", () => {
+  it("defaults ride along with the other settings", () => {
+    const s = loadSettings(new FakeStorage());
+    expect(s.padBinds).toEqual(DEFAULT_PAD_BINDS);
+    expect(s.padDeadzone).toBe(0.18);
+  });
+
+  it("rebindPad swaps on conflict, like the keyboard", () => {
+    const { binds, conflict } = rebindPad({ ...DEFAULT_PAD_BINDS }, "fire", DEFAULT_PAD_BINDS.dash);
+    expect(conflict).toBe("dash");
+    expect(binds.fire).toBe(DEFAULT_PAD_BINDS.dash);
+    expect(binds.dash).toBe(DEFAULT_PAD_BINDS.fire);
+  });
+
+  it("load repairs duplicate pad buttons and clamps the deadzone", () => {
+    const st = new FakeStorage();
+    st.setItem(SETTINGS_KEY, JSON.stringify({ padBinds: { fire: 3, dash: 3 }, padDeadzone: 0.9 }));
+    const s = loadSettings(st);
+    expect(s.padBinds.fire).toBe(3);
+    expect(s.padBinds.dash).toBe(DEFAULT_PAD_BINDS.dash);
+    expect(s.padDeadzone).toBe(0.4);
   });
 });

@@ -8,6 +8,34 @@
 // real pad plugged in later takes its place by score.
 
 import { EMPTY_INPUT, type InputFrame } from "../sim/types.js";
+import { DEFAULT_PAD_BINDS, type PadBinds } from "../ui/settings.js";
+
+/** Live gamepad configuration, owned by main (fed from Settings). Both
+ *  pads share one layout — the standard for local co-op. */
+export const padConfig: { binds: PadBinds; deadzone: number } = {
+  binds: { ...DEFAULT_PAD_BINDS },
+  deadzone: 0.18,
+};
+
+/** For the settings capture flow: poll every connected pad and return
+ *  the index of a button that was JUST pressed (edge vs the previous
+ *  call), or null. The Gamepad API has no button events, so the rebind
+ *  UI polls this from a rAF loop. */
+let capturePrev: boolean[] = [];
+export function pollAnyPadButton(): number | null {
+  if (typeof navigator === "undefined" || !navigator.getGamepads) return null;
+  const now: boolean[] = [];
+  let hit: number | null = null;
+  for (const gp of navigator.getGamepads()) {
+    if (!gp) continue;
+    gp.buttons.forEach((btn, i) => {
+      now[i] = btn.pressed;
+      if (btn.pressed && !(capturePrev[i] ?? false) && hit === null) hit = i;
+    });
+  }
+  capturePrev = now;
+  return hit;
+}
 
 export interface PadLike {
   id: string;
@@ -60,8 +88,6 @@ export class PadManager {
   }
 }
 
-const DEAD = 0.18;
-
 abstract class TwinStickPad {
   protected prev: boolean[] = [];
   protected aimAngle = 0;
@@ -84,6 +110,8 @@ abstract class TwinStickPad {
     if (!gp) { this.anyPressed = false; return EMPTY_INPUT; }
     const b = (i: number) => gp.buttons[i]?.pressed ?? false;
     const edge = (i: number) => b(i) && !(this.prev[i] ?? false);
+    const B = padConfig.binds;
+    const DEAD = padConfig.deadzone;
     const lx = gp.axes[0] ?? 0;
     const ly = gp.axes[1] ?? 0;
     const rx = gp.axes[2] ?? 0;
@@ -96,11 +124,13 @@ abstract class TwinStickPad {
       moveX: Math.abs(lx) > DEAD ? lx : 0,
       moveY: Math.abs(ly) > DEAD ? ly : 0,
       aimAngle: this.aimAngle,
-      fire: b(7) || b(5),
-      dashPressed: edge(1) || edge(4),
-      throwPressed: edge(2),
-      interactPressed: edge(0),
-      focusHeld: b(6),
+      // Bound buttons rule; R1 also fires and L1 also dashes as fixed
+      // shoulder mirrors (shown in the settings panel).
+      fire: b(B.fire) || b(5),
+      dashPressed: edge(B.dash) || edge(4),
+      throwPressed: edge(B.throw),
+      interactPressed: edge(B.interact),
+      focusHeld: b(B.focus),
     };
     this.prev = gp.buttons.map((x) => x.pressed);
     return frame;
@@ -109,8 +139,8 @@ abstract class TwinStickPad {
   consumeRestart(): boolean {
     const gp = this.manager.pad(this.slot);
     if (!gp) return false;
-    const now = gp.buttons[9]?.pressed ?? false;
-    const was = this.prev[9] ?? false;
+    const now = gp.buttons[padConfig.binds.start]?.pressed ?? false;
+    const was = this.prev[padConfig.binds.start] ?? false;
     return now && !was;
   }
 }
@@ -125,7 +155,7 @@ export class GamepadP1 extends TwinStickPad {
   consumeStart(): boolean {
     const gp = this.manager.pad(this.slot);
     if (!gp) return false;
-    const now = gp.buttons[9]?.pressed ?? false;
+    const now = gp.buttons[padConfig.binds.start]?.pressed ?? false;
     const hit = now && !this.prevStart;
     this.prevStart = now;
     return hit;

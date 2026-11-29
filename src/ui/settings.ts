@@ -27,6 +27,39 @@ export const BIND_LABELS: Record<BindAction, string> = {
   restart: "Restart floor",
 };
 
+// ---------- Gamepad bindings (standard-mapping button indexes) ----------
+export type PadAction = "fire" | "dash" | "throw" | "interact" | "focus" | "start";
+export type PadBinds = Record<PadAction, number>;
+
+export const PAD_LABELS: Record<PadAction, string> = {
+  fire: "Fire (pad)",
+  dash: "Phase Dash (pad)",
+  throw: "Throw weapon (pad)",
+  interact: "Door Kick / Execute (pad)",
+  focus: "Reflex Focus (pad)",
+  start: "Pause / Restart (pad)",
+};
+
+/** W3C standard-mapping names (PlayStation face names; Xbox A/B/X/Y sit
+ *  at the same indexes 0-3). */
+export const BUTTON_NAMES = [
+  "CROSS", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2",
+  "SHARE", "OPTIONS", "L3", "R3", "D-UP", "D-DOWN", "D-LEFT", "D-RIGHT", "HOME",
+];
+
+export function buttonLabel(index: number): string {
+  return BUTTON_NAMES[index] ?? `BTN ${index}`;
+}
+
+export const DEFAULT_PAD_BINDS: PadBinds = {
+  fire: 7, // R2
+  dash: 1, // Circle
+  throw: 2, // Square
+  interact: 0, // Cross
+  focus: 6, // L2
+  start: 9, // Options
+};
+
 export interface Settings {
   sway: boolean;
   /** Screen-shake intensity, 0..1 (renderer scales to its internal range). */
@@ -38,6 +71,9 @@ export interface Settings {
   /** SFX volume, 0..1. */
   sfx: number;
   binds: Keybinds;
+  padBinds: PadBinds;
+  /** Analog stick deadzone, 0.05..0.40. */
+  padDeadzone: number;
 }
 
 export const DEFAULT_BINDS: Keybinds = {
@@ -58,6 +94,8 @@ export const DEFAULT_SETTINGS: Settings = {
   music: 0.5,
   sfx: 0.8,
   binds: { ...DEFAULT_BINDS },
+  padBinds: { ...DEFAULT_PAD_BINDS },
+  padDeadzone: 0.18,
 };
 
 export const SETTINGS_KEY = "vt-settings-v1";
@@ -85,8 +123,11 @@ const asCode = (v: unknown, fallback: string): string =>
 
 /** Load settings, merging stored values over defaults field by field.
  *  Corrupt or partial data can never produce an invalid Settings. */
+const asButton = (v: unknown, fallback: number): number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 24 ? v : fallback;
+
 export function loadSettings(storage: StorageLike | null = defaultStorage()): Settings {
-  const out: Settings = { ...DEFAULT_SETTINGS, binds: { ...DEFAULT_BINDS } };
+  const out: Settings = { ...DEFAULT_SETTINGS, binds: { ...DEFAULT_BINDS }, padBinds: { ...DEFAULT_PAD_BINDS } };
   if (!storage) return out;
   let raw: unknown;
   try {
@@ -116,6 +157,20 @@ export function loadSettings(storage: StorageLike | null = defaultStorage()): Se
       seen.add(out.binds[action]);
     }
   }
+  if (typeof r.padBinds === "object" && r.padBinds !== null) {
+    const b = r.padBinds as Record<string, unknown>;
+    for (const action of Object.keys(DEFAULT_PAD_BINDS) as PadAction[]) {
+      out.padBinds[action] = asButton(b[action], DEFAULT_PAD_BINDS[action]);
+    }
+    const seenPad = new Set<number>();
+    for (const action of Object.keys(DEFAULT_PAD_BINDS) as PadAction[]) {
+      if (seenPad.has(out.padBinds[action])) out.padBinds[action] = DEFAULT_PAD_BINDS[action];
+      seenPad.add(out.padBinds[action]);
+    }
+  }
+  out.padDeadzone = typeof r.padDeadzone === "number" && Number.isFinite(r.padDeadzone)
+    ? Math.min(0.4, Math.max(0.05, r.padDeadzone))
+    : DEFAULT_SETTINGS.padDeadzone;
   return out;
 }
 
@@ -153,6 +208,31 @@ export function rebind(
 
 export function resetBinds(): Keybinds {
   return { ...DEFAULT_BINDS };
+}
+
+/** Rebind one gamepad action. Same rule as the keyboard: if the button
+ *  already belongs to another action, the two bindings SWAP. */
+export function rebindPad(
+  binds: PadBinds,
+  action: PadAction,
+  button: number,
+): { binds: PadBinds; conflict: PadAction | null } {
+  const next: PadBinds = { ...binds };
+  const old = next[action];
+  if (old === button) return { binds: next, conflict: null };
+  let conflict: PadAction | null = null;
+  for (const other of Object.keys(next) as PadAction[]) {
+    if (other !== action && next[other] === button) {
+      next[other] = old;
+      conflict = other;
+    }
+  }
+  next[action] = button;
+  return { binds: next, conflict };
+}
+
+export function resetPadBinds(): PadBinds {
+  return { ...DEFAULT_PAD_BINDS };
 }
 
 /** Human-readable label for a KeyboardEvent.code. */

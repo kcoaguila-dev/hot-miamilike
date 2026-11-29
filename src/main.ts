@@ -3,7 +3,7 @@
 // snapshot (<100ms, music untouched because audio lives outside the sim).
 import { AudioEngine } from "./audio/audio.js";
 import { Input } from "./input/input.js";
-import { GamepadP1, GamepadP2, PadManager } from "./input/gamepad.js";
+import { GamepadP1, GamepadP2, PadManager, padConfig, pollAnyPadButton } from "./input/gamepad.js";
 import { Renderer } from "./render/renderer.js";
 import { addPlayer, createFloorStateFromDef, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { generateEndlessFloor } from "./sim/endless.js";
@@ -12,8 +12,9 @@ import { FLOORS } from "./sim/floors.js";
 import type { GameState, MaskId, Snapshot } from "./sim/types.js";
 import { Hud } from "./ui/hud.js";
 import {
-  BIND_LABELS, codeLabel, DEFAULT_SETTINGS, loadSettings, rebind, resetBinds,
-  saveSettings, type BindAction, type Settings,
+  BIND_LABELS, buttonLabel, codeLabel, DEFAULT_SETTINGS, loadSettings, PAD_LABELS,
+  rebind, rebindPad, resetBinds, resetPadBinds, saveSettings,
+  type BindAction, type PadAction, type Settings,
 } from "./ui/settings.js";
 import "./ui/styles.css";
 
