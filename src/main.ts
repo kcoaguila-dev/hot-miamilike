@@ -3,7 +3,7 @@
 // snapshot (<100ms, music untouched because audio lives outside the sim).
 import { AudioEngine } from "./audio/audio.js";
 import { Input } from "./input/input.js";
-import { GamepadP2 } from "./input/gamepad.js";
+import { GamepadP1, GamepadP2, PadManager } from "./input/gamepad.js";
 import { Renderer } from "./render/renderer.js";
 import { addPlayer, createFloorStateFromDef, createGame, gradeFor, hashState, isStanding, MASKS, restoreSnapshot, REVIVE_RANGE, takeSnapshot, step } from "./sim/sim.js";
 import { generateEndlessFloor } from "./sim/endless.js";
@@ -22,7 +22,9 @@ const $ = (id: string) => document.getElementById(id)!;
 const renderer = new Renderer();
 const audio = new AudioEngine();
 const input = new Input();
-const pad2 = new GamepadP2();
+const padManager = new PadManager();
+const pad1 = new GamepadP1(padManager);
+const pad2 = new GamepadP2(padManager);
 const settings: Settings = loadSettings();
 const hud = new Hud($);
 const MASK_ORDER: MaskId[] = ["viper", "ram", "ghost", "chronos"];
@@ -39,6 +41,22 @@ function tryJoin(): void {
     recExact = false; // replay strings are exact for solo floors only
     showBanner(`P2 JOINED — ${MASKS[p2.mask].name.toUpperCase()}`);
   }
+}
+
+/** Merge keyboard+mouse and P1 gamepad frames: the pad wins movement
+ *  and aim only while its sticks are actually deflected; buttons OR. */
+function mergeP1(kb: import("./sim/types.js").InputFrame, pf: import("./sim/types.js").InputFrame | null): import("./sim/types.js").InputFrame {
+  if (!pf) return kb;
+  return {
+    moveX: pf.moveX !== 0 ? pf.moveX : kb.moveX,
+    moveY: pf.moveY !== 0 ? pf.moveY : kb.moveY,
+    aimAngle: pad1.aimActive ? pf.aimAngle : kb.aimAngle,
+    fire: kb.fire || pf.fire,
+    dashPressed: kb.dashPressed || pf.dashPressed,
+    throwPressed: kb.throwPressed || pf.throwPressed,
+    interactPressed: kb.interactPressed || pf.interactPressed,
+    focusHeld: kb.focusHeld || pf.focusHeld,
+  };
 }
 
 let mask: MaskId = "viper";
@@ -235,6 +253,14 @@ $("endless-start").onclick = () => {
   startEndless(Number.isFinite(seed) ? seed : 1987);
 };
 $("resume").onclick = () => { paused = false; $("pause").classList.add("hidden"); };
+$("replay-out").onclick = () => {
+  const text = currentReplayText();
+  if (!text.startsWith("VT1.")) return;
+  void navigator.clipboard?.writeText(text).then(() => {
+    const ro = $("replay-out");
+    ro.textContent = "REPLAY COPIED TO CLIPBOARD — " + text.slice(0, 60) + "…";
+  });
+};
 $("next").onclick = () => advance();
 
 function advance(): void {
@@ -355,7 +381,22 @@ function updateHud(): void {
 }
 
 async function boot(): Promise<void> {
-  await renderer.init($("app"));
+  // Build the fixed 1280x800 stage and move every UI element into it, so
+  // one transform scales the WHOLE game (canvas + HUD + overlays + touch
+  // controls) to fit any screen — phone, laptop, or TV.
+  const stage = document.createElement("div");
+  stage.id = "stage";
+  $("app").appendChild(stage);
+  await renderer.init(stage);
+  for (const id of ["hud", "banner", "prompt", "touch", "rotate", "title", "pause", "dead", "clear"]) {
+    stage.appendChild($(id));
+  }
+  const fitStage = () => {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 800) * 0.97;
+    stage.style.transform = `scale(${Math.max(0.15, s)})`;
+  };
+  window.addEventListener("resize", fitStage);
+  fitStage();
   input.attach(renderer.app.canvas as unknown as HTMLElement);
   input.attachTouch(document.body);
   if (window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) {
@@ -375,9 +416,9 @@ async function boot(): Promise<void> {
     if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
 
     if (started && !paused) {
-      if (input.consumePause()) { paused = true; syncSettingsUi(); $("pause").classList.remove("hidden"); }
+      if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) { paused = true; syncSettingsUi(); $("pause").classList.remove("hidden"); }
       if (state.phase === "dead" && endlessRun && input.consumeRunRestart()) startEndless(endlessRun.seed);
-      else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart())) restartFloor();
+      else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart() || pad1.consumeStart())) restartFloor();
       else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
       if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
 
@@ -396,8 +437,9 @@ async function boot(): Promise<void> {
             ? input.touchAim.angle
             : Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
           tryJoin();
+          padManager.refresh();
           const f2 = pad2.connected ? pad2.frame() : input.frame2();
-          const f1 = input.frame(aim);
+          const f1 = mergeP1(input.frame(aim), pad1.connected ? pad1.frame() : null);
           step(state, f1, f2);
           if (state.phase === "playing" || rec) recordTick(f1, f2, state.players.length > 1);
           handleEvents();
@@ -441,8 +483,9 @@ void boot();
   stepTicks(n: number) {
     for (let i = 0; i < n; i++) {
       const aim = Math.atan2(input.mouseY + renderer.camY - state.player.y, input.mouseX + renderer.camX - state.player.x);
+      padManager.refresh();
       const f2 = pad2.connected ? pad2.frame() : input.frame2();
-      step(state, input.frame(aim), f2);
+      step(state, mergeP1(input.frame(aim), pad1.connected ? pad1.frame() : null), f2);
       handleEvents();
     }
     updateHud();

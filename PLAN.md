@@ -85,7 +85,11 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   120 s soak, no deaths) — automated playtests need flow-field pathfinding
   toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
 - Sprites are vector greybox; PixelLab pass is Phase 4.
-- Gamepad input exists for Player 2 (twin-stick, live-verified); P1 gamepad not wired.
+- Gamepad: BOTH players (twin-stick). Pads are capability-scored — a TV
+  remote enumerating as a gamepad can never claim a slot (Kazuo's TV
+  report, 2026-11-29); the best real pad becomes P1. The whole game
+  renders in a fixed 1280x800 stage scaled to fit any screen, and the
+  touch HUD only appears on phone/tablet-sized screens, never on a TV.
 - Phone touch controls added 2026-11-29 (Kazuo's request): landscape-first
   dual virtual sticks (left move, right aim + push-to-fire) and DASH /
   FOCUS / KICK·E / THROW / R buttons, shown only on touch devices, with a

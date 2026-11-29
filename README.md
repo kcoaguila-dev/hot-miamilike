@@ -36,6 +36,12 @@ npm run dev    # http://127.0.0.1:5174
 | Shift | Reflex Focus — world at 35% speed; meter refills only from aggression |
 | E | Door Kick / Execute stunned / Pick up weapon |
 | R | Instant floor restart (snapshot restore, music keeps playing) |
+| Gamepad (P1 or P2) | Twin-stick: left move, right aim, RT/RB fire, A interact/kick, B dash, X throw, LT focus, Start pause/restart |
+
+Any standard controller works (PS4/PS5/Xbox/8BitDo...). Pads are assigned
+by capability — best pad becomes P1 — and TV remotes that enumerate as
+gamepads are ignored. The whole game auto-scales to fit any screen,
+phone to TV.
 | Esc | Pause |
 
 ## Design: fixing Hotline Miami
