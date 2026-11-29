@@ -1,0 +1,37 @@
+# VELVET TRIGGER — implementation plan & status
+
+Final name decided 2026-11-29 (see README for the collision check).
+Working title was "Project Redline" — rejected: Redline is heavily used.
+
+## Phases
+
+- [x] **Phase 0 — Bootstrap.** Vite + TS strict + PixiJS v8 + Vitest scaffold,
+  fixed 60 Hz sim loop, `FloorSnapshot` save/restore + hash, greybox floor.
+- [x] **Phase 1 — Core feel slice.** Corner-sliding movement, cursor-lead
+  camera, Phase Dash (i-frames, glass burst), Reflex Focus slow-mo,
+  melee + gun, throw/pickup, destructible glass, Door Kick stun cone.
+- [x] **Phase 2 — Combat & AI.** Sound propagation blocked by walls/closed
+  doors, 5 archetypes (Rusher, Grunt, Shotgunner, Marksman with 0.35 s laser
+  telegraph, anti-camper Flanker) + armored Bruiser mini-boss, state machines
+  Patrol → Alert → Stunned → Dead, headless tests for every rule.
+- [x] **Phase 3 — Rooms, masks & loop.** 3 handcrafted floors (Lobby → Velvet
+  Club → Penthouse Vault), 4 masks, combo/style scoring with C–S+ grades,
+  instant R restart without music reset, floor-clear summaries.
+- [ ] **Phase 4 — Juice, art & polish.** PixelLab top-down sprites (8-dir
+  characters, weapons, tiles), richer hitstop/shake tuning, casing/blood
+  decal polish, full accessibility menu (rebinding, high-contrast bullets),
+  gamepad support, Endless Remix mode, bot playtest + browser verification.
+
+## Known greybox simplifications (honest list)
+
+- Enemy "lost sight" behaviour walks toward the player's current position
+  (no last-known-position memory yet).
+- Flanker anti-camper route is a beeline/arc, not true alternate-corridor
+  pathfinding (no navmesh/BFS yet).
+- Sound propagation is segment-blocked (walls/closed doors), not a true
+  BFS grid over rooms.
+- A naive beeline bot stalls against partitions (1/5 kills on Floor 1 in a
+  120 s soak, no deaths) — automated playtests need flow-field pathfinding
+  toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
+- Sprites are vector greybox; PixelLab pass is Phase 4.
+- No gamepad input yet (Phase 4).

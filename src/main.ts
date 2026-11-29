@@ -1,0 +1,190 @@
+// Velvet Trigger — shell: fixed-timestep loop, HUD, menus, hitstop.
+// The sim is stepped at exactly 60 Hz; death restarts restore the floor
+// snapshot (<100ms, music untouched because audio lives outside the sim).
+import { AudioEngine } from "./audio/audio.js";
+import { Input } from "./input/input.js";
+import { Renderer } from "./render/renderer.js";
+import { createGame, gradeFor, MASKS, restoreSnapshot, takeSnapshot, step } from "./sim/sim.js";
+import { FLOORS } from "./sim/floors.js";
+import type { GameState, MaskId, Snapshot } from "./sim/types.js";
+
+const $ = (id: string) => document.getElementById(id)!;
+
+const renderer = new Renderer();
+const audio = new AudioEngine();
+const input = new Input();
+
+let mask: MaskId = "viper";
+let state: GameState = createGame(mask);
+let floorSnap: Snapshot = takeSnapshot(state);
+let started = false;
+let paused = false;
+let hitstop = 0;
+let lastFocus = false;
+
+// Mask select cards.
+const masksEl = $("masks");
+for (const [id, m] of Object.entries(MASKS)) {
+  const div = document.createElement("div");
+  div.className = "mask" + (id === mask ? " sel" : "");
+  div.innerHTML = `<b>${m.name}</b><span>${m.desc}</span>`;
+  div.onclick = () => {
+    mask = id as MaskId;
+    for (const c of masksEl.children) c.classList.remove("sel");
+    div.classList.add("sel");
+  };
+  masksEl.appendChild(div);
+}
+
+function applySettings(): void {
+  renderer.shakeIntensity = Number(($("set-shake") as HTMLInputElement).value) / 100 * 1.25;
+  renderer.sway = ($("set-sway") as HTMLInputElement).checked;
+  audio.setVolumes(
+    Number(($("set-music") as HTMLInputElement).value) / 100,
+    Number(($("set-sfx") as HTMLInputElement).value) / 100,
+  );
+}
+for (const id of ["set-shake", "set-sway", "set-music", "set-sfx"]) $(id).addEventListener("input", applySettings);
+
+function startFloor(floorIndex: number, carryScore: number, deaths: number): void {
+  state = createGame(mask, 1987, floorIndex, carryScore, deaths);
+  floorSnap = takeSnapshot(state);
+  renderer.decals = [];
+  $("hud").classList.remove("hidden");
+  $("clear").classList.add("hidden");
+  $("dead").classList.add("hidden");
+  showBanner(FLOORS[floorIndex]!.name.toUpperCase());
+}
+
+let bannerTimer = 0;
+function showBanner(text: string): void {
+  $("banner").textContent = text;
+  bannerTimer = 150;
+}
+
+$("start").onclick = () => {
+  audio.init();
+  applySettings();
+  audio.startMusic();
+  started = true;
+  $("title").classList.add("hidden");
+  startFloor(0, 0, 0);
+};
+$("resume").onclick = () => { paused = false; $("pause").classList.add("hidden"); };
+$("next").onclick = () => advance();
+
+function advance(): void {
+  if (state.phase === "floorClear") startFloor(state.floorIndex + 1, state.combo.score, state.deaths);
+  else if (state.phase === "contractClear") {
+    $("clear").classList.add("hidden");
+    $("title").classList.remove("hidden");
+    started = false;
+  }
+}
+
+function restartFloor(): void {
+  const deaths = state.deaths;
+  state = restoreSnapshot(floorSnap);
+  state.deaths = deaths;
+  renderer.decals = [];
+  $("dead").classList.add("hidden");
+}
+
+function handleEvents(): void {
+  renderer.onEvents(state);
+  for (const ev of state.events) {
+    switch (ev.type) {
+      case "shot": audio.shot(ev.kind); break;
+      case "meleeSwing": audio.melee(); break;
+      case "throw": audio.throwWhoosh(); break;
+      case "doorKick": audio.doorKick(); break;
+      case "glassBreak": audio.glass(); break;
+      case "stun": audio.stun(); break;
+      case "kill": audio.kill(); hitstop = Math.max(hitstop, 3); break;
+      case "execute": audio.kill(); hitstop = Math.max(hitstop, 4); break;
+      case "playerDead": audio.death(); $("dead").classList.remove("hidden"); break;
+      case "pickup": audio.pickup(); break;
+      case "dash": audio.dash(); break;
+      case "floorClear": showClear(); break;
+      default: break;
+    }
+  }
+}
+
+function showClear(): void {
+  const final = state.phase === "contractClear";
+  $("clear-title").textContent = final ? "CONTRACT COMPLETE" : "FLOOR CLEAR";
+  const grade = gradeFor(state.combo.score, state.deaths, state.timeTicks);
+  $("clear-body").innerHTML =
+    `SCORE <b>${state.combo.score}</b> · BEST CHAIN <b>${state.combo.bestChain}</b> · STYLE <b>${state.combo.stylePoints}</b><br/>` +
+    `DEATHS <b>${state.deaths}</b> · TIME <b>${(state.timeTicks / 60).toFixed(1)}s</b> · GRADE <b style="font-size:26px">${grade}</b>`;
+  ($("next") as HTMLButtonElement).textContent = final ? "BACK TO TITLE" : "NEXT FLOOR ↓";
+  $("clear").classList.remove("hidden");
+}
+
+function updateHud(): void {
+  const left = state.enemies.filter((e) => e.state !== "dead").length;
+  $("hud-floor").textContent = `FLOOR ${state.floorIndex + 1}/3 — ${state.mask.toUpperCase()}`;
+  $("hud-left").textContent = `${left} HOSTILE${left === 1 ? "" : "S"}`;
+  $("hud-score").textContent = String(state.combo.score);
+  $("hud-mult").textContent = `×${state.combo.mult} CHAIN ${state.combo.chain}`;
+  ($("hud-combo") as HTMLElement).style.width = `${(state.combo.timerTicks / 210) * 100}%`;
+  const w = state.player.weapon;
+  $("hud-weapon").textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
+  ($("hud-focus") as HTMLElement).style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
+}
+
+async function boot(): Promise<void> {
+  await renderer.init($("app"));
+  input.attach(renderer.app.canvas as unknown as HTMLElement);
+  applySettings();
+
+  let acc = 0;
+  let last = performance.now();
+  const loop = (now: number) => {
+    requestAnimationFrame(loop);
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.25) dt = 0.25;
+    if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
+
+    if (started && !paused) {
+      if (input.consumePause()) { paused = true; $("pause").classList.remove("hidden"); }
+      if (state.phase === "dead" && input.consumeRestart()) restartFloor();
+      else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
+      if ((state.phase === "floorClear" || state.phase === "contractClear") && input.consumeConfirm()) advance();
+
+      if (hitstop > 0) {
+        hitstop -= 1;
+      } else {
+        acc += dt;
+        const stepMs = 1 / 60;
+        let n = 0;
+        while (acc >= stepMs && n < 5) {
+          acc -= stepMs;
+          n += 1;
+          const aimWorldX = input.mouseX + renderer.camX;
+          const aimWorldY = input.mouseY + renderer.camY;
+          const aim = Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
+          step(state, input.frame(aim));
+          handleEvents();
+        }
+        if (n === 5) acc = 0;
+      }
+      if (state.focusActive !== lastFocus) { audio.setFocus(state.focusActive); lastFocus = state.focusActive; }
+      updateHud();
+    }
+    renderer.draw(state, input.mouseX, input.mouseY);
+  };
+  requestAnimationFrame(loop);
+}
+
+void boot();
+
+// Debug bridge for automated playtests (same convention as Hex & Hollowpoint).
+(window as unknown as { __GAME_DEBUG__: unknown }).__GAME_DEBUG__ = {
+  get state() { return state; },
+  startFloor,
+  restartFloor,
+  setMask(m: MaskId) { mask = m; },
+};

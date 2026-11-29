@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VELVET TRIGGER</title>
+<style>
+  :root { --neon:#22d3ee; --pink:#f43f5e; --gold:#ffd166; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0d0b14; color:#e8e3d8; font-family:"Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  #app { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  canvas { max-width:100vw; max-height:100vh; cursor:none; }
+  .overlay { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(10,8,18,.88); z-index:10; text-align:center; padding:20px; }
+  .hidden { display:none !important; }
+  h1.logo { font-size:64px; letter-spacing:6px; margin:0; color:var(--pink); text-shadow:0 0 24px rgba(244,63,94,.7), 0 0 60px rgba(34,211,238,.35); }
+  .tag { color:var(--neon); letter-spacing:3px; margin:6px 0 18px; font-size:14px; }
+  .masks { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin:10px 0 18px; }
+  .mask { width:200px; padding:14px; border:2px solid #3a3348; border-radius:10px; background:#17141f; cursor:pointer; text-align:left; }
+  .mask:hover, .mask.sel { border-color:var(--neon); box-shadow:0 0 14px rgba(34,211,238,.35); }
+  .mask b { font-size:19px; color:var(--gold); display:block; margin-bottom:5px; }
+  .mask span { font-size:12.5px; color:#b8b0c8; line-height:1.45; display:block; }
+  button.big { background:var(--pink); color:#fff; border:0; font-size:19px; letter-spacing:2px; padding:12px 42px; border-radius:8px; cursor:pointer; }
+  button.big:hover { filter:brightness(1.2); }
+  .controls { font-size:13px; color:#9d94b0; line-height:1.9; margin-top:16px; }
+  .controls b { color:#e8e3d8; }
+  #hud { position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; padding:10px 16px; z-index:5; pointer-events:none; font-size:15px; text-shadow:0 1px 3px #000; }
+  #hud .box { background:rgba(13,11,20,.72); border:1px solid #3a3348; border-radius:8px; padding:7px 12px; }
+  .bar { width:170px; height:9px; background:#2a2438; border-radius:5px; overflow:hidden; margin-top:4px; }
+  .bar > div { height:100%; background:var(--neon); transition:width .08s linear; }
+  .bar.combo > div { background:var(--gold); }
+  #banner { position:fixed; top:64px; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:30px; letter-spacing:4px; color:var(--gold); text-shadow:0 0 18px rgba(255,209,102,.6); }
+  .settings { display:flex; gap:22px; flex-wrap:wrap; justify-content:center; font-size:13px; color:#b8b0c8; margin-top:14px; }
+  .settings label { display:flex; align-items:center; gap:6px; }
+  input[type=range] { width:90px; }
+  .summary { font-size:17px; line-height:2; }
+  .summary b { color:var(--gold); }
+  .dead { color:var(--pink); font-size:52px; letter-spacing:6px; margin:0; text-shadow:0 0 24px rgba(244,63,94,.8); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud" class="hidden">
+  <div class="box"><span id="hud-floor">FLOOR 1</span> · <span id="hud-left">0 HOSTILES</span><div class="bar combo"><div id="hud-combo" style="width:0%"></div></div></div>
+  <div class="box" style="text-align:center"><div id="hud-score" style="font-size:19px">0</div><div id="hud-mult" style="color:var(--gold)">×1 CHAIN 0</div></div>
+  <div class="box" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div></div>
+</div>
+<div id="banner"></div>
+
+<div id="title" class="overlay">
+  <h1 class="logo">VELVET TRIGGER</h1>
+  <div class="tag">ONE HIT. ONE BREACH. NO RELOAD.</div>
+  <div style="font-size:14px;color:#b8b0c8">Choose your mask — it rewrites the rules of the contract.</div>
+  <div class="masks" id="masks"></div>
+  <button class="big" id="start">START CONTRACT</button>
+  <div class="controls">
+    <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>
+    <b>Space</b> Phase Dash (i-frames, resets on melee kill) · <b>Shift</b> Reflex Focus (slow-mo, refills on kills)<br/>
+    <b>E</b> Door Kick / Execute / Pick up · <b>R</b> instant restart · <b>Esc</b> pause
+  </div>
+  <div class="settings">
+    <label>Screen shake <input type="range" id="set-shake" min="0" max="100" value="80"></label>
+    <label><input type="checkbox" id="set-sway" checked> Camera sway</label>
+    <label>Music <input type="range" id="set-music" min="0" max="100" value="50"></label>
+    <label>SFX <input type="range" id="set-sfx" min="0" max="100" value="80"></label>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <h1 style="letter-spacing:4px">PAUSED</h1>
+  <div class="controls">The music never stopped.</div>
+  <button class="big" id="resume">RESUME</button>
+</div>
+
+<div id="dead" class="overlay hidden" style="background:rgba(30,4,10,.72)">
+  <p class="dead">FLATLINED</p>
+  <div class="controls"><b>R</b> — restart the floor. The track keeps playing.</div>
+</div>
+
+<div id="clear" class="overlay hidden">
+  <h1 id="clear-title" style="letter-spacing:4px;color:var(--gold)">FLOOR CLEAR</h1>
+  <div class="summary" id="clear-body"></div>
+  <button class="big" id="next">CONTINUE ↓</button>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
