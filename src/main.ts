@@ -306,6 +306,8 @@ $("title-settings").onclick = () => {
   wireTitleSettings();
   wirePauseSettings();
   syncSettingsUi();
+  $("vt-panel-title").textContent = "SETTINGS";
+  $("vt-panel-sub").textContent = "MAKE IT YOURS.";
   $("pause").classList.remove("hidden");
 };
 
@@ -517,7 +519,7 @@ async function boot(): Promise<void> {
     if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
 
     if (started && !paused) {
-      if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) { paused = true; syncSettingsUi(); $("pause").classList.remove("hidden"); }
+      if (input.consumePause() || (state.phase === "playing" && pad1.consumeStart())) { paused = true; $("vt-panel-title").textContent = "PAUSED"; $("vt-panel-sub").textContent = "THE MUSIC NEVER STOPPED."; syncSettingsUi(); $("pause").classList.remove("hidden"); }
       if (state.phase === "dead" && endlessRun && input.consumeRunRestart()) startEndless(endlessRun.seed);
       else if (state.phase === "dead" && (input.consumeRestart() || pad2.consumeRestart() || pad1.consumeStart())) restartFloor();
       else if (state.phase === "playing" && input.keys.has("KeyR") && input.consumeRestart()) restartFloor();
