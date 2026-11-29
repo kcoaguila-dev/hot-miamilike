@@ -137,6 +137,10 @@ function updateHud(): void {
 async function boot(): Promise<void> {
   await renderer.init($("app"));
   input.attach(renderer.app.canvas as unknown as HTMLElement);
+  input.attachTouch(document.body);
+  if (window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) {
+    document.body.classList.add("touch");
+  }
   applySettings();
 
   let acc = 0;
@@ -165,7 +169,9 @@ async function boot(): Promise<void> {
           n += 1;
           const aimWorldX = input.mouseX + renderer.camX;
           const aimWorldY = input.mouseY + renderer.camY;
-          const aim = Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
+          const aim = input.touchAim.active
+            ? input.touchAim.angle
+            : Math.atan2(aimWorldY - state.player.y, aimWorldX - state.player.x);
           step(state, input.frame(aim));
           handleEvents();
         }
@@ -174,7 +180,18 @@ async function boot(): Promise<void> {
       if (state.focusActive !== lastFocus) { audio.setFocus(state.focusActive); lastFocus = state.focusActive; }
       updateHud();
     }
-    renderer.draw(state, input.mouseX, input.mouseY);
+    // On touch there is no cursor: park the reticle ahead of the player
+    // along the aim stick instead.
+    let rx = input.mouseX;
+    let ry = input.mouseY;
+    if (input.usingTouch && state) {
+      const aimNow = input.touchAim.active
+        ? input.touchAim.angle
+        : Math.atan2(input.mouseY + renderer.camY - state.player.y, input.mouseX + renderer.camX - state.player.x);
+      rx = state.player.x - renderer.camX + Math.cos(aimNow) * 110;
+      ry = state.player.y - renderer.camY + Math.sin(aimNow) * 110;
+    }
+    renderer.draw(state, rx, ry);
   };
   requestAnimationFrame(loop);
 }

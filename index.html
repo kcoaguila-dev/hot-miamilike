@@ -29,6 +29,27 @@
   .bar > div { height:100%; background:var(--neon); transition:width .08s linear; }
   .bar.combo > div { background:var(--gold); }
   #banner { position:fixed; top:64px; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:30px; letter-spacing:4px; color:var(--gold); text-shadow:0 0 18px rgba(255,209,102,.6); }
+  /* Touch controls — shown only on touch devices (body.touch), built for
+     landscape: left stick moves, right stick aims + fires, buttons right. */
+  #touch { display:none; }
+  body.touch #touch { display:block; }
+  .stick { position:fixed; bottom:26px; width:118px; height:118px; border-radius:50%; border:2px solid rgba(255,255,255,.28); background:rgba(10,10,24,.35); z-index:6; touch-action:none; }
+  .stick .knob { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; background:rgba(255,255,255,.30); pointer-events:none; }
+  #stick-move { left:22px; }
+  #stick-aim { right:22px; border-color:rgba(255,43,109,.45); }
+  #stick-aim .knob { background:rgba(255,43,109,.4); }
+  .tbtn { position:fixed; z-index:6; width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,.3); background:rgba(10,10,24,.45); color:#fff; font-family:inherit; font-size:11px; letter-spacing:1px; touch-action:none; }
+  .tbtn:active { background:rgba(255,43,109,.5); }
+  #btn-dash { right:158px; bottom:118px; }
+  #btn-focus { right:158px; bottom:44px; }
+  #btn-interact { right:88px; bottom:158px; }
+  #btn-throw { right:24px; bottom:158px; }
+  #btn-restart { right:158px; bottom:192px; width:46px; height:46px; }
+  #rotate { display:none; }
+  @media (orientation: portrait) {
+    body.touch #rotate { display:flex; position:fixed; inset:0; z-index:30; background:rgba(5,5,16,.88); color:var(--cyan); align-items:center; justify-content:center; text-align:center; font-size:20px; letter-spacing:3px; padding:24px; }
+  }
+  body { touch-action:none; }
   .settings { display:flex; gap:22px; flex-wrap:wrap; justify-content:center; font-size:13px; color:#b8b0c8; margin-top:14px; }
   .settings label { display:flex; align-items:center; gap:6px; }
   input[type=range] { width:90px; }
@@ -46,6 +67,16 @@
   <div class="box" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div></div>
 </div>
 <div id="banner"></div>
+<div id="touch">
+  <div class="stick" id="stick-move"><div class="knob"></div></div>
+  <div class="stick" id="stick-aim"><div class="knob"></div></div>
+  <button class="tbtn" id="btn-dash">DASH</button>
+  <button class="tbtn" id="btn-focus">FOCUS</button>
+  <button class="tbtn" id="btn-interact">KICK·E</button>
+  <button class="tbtn" id="btn-throw">THROW</button>
+  <button class="tbtn" id="btn-restart">R</button>
+</div>
+<div id="rotate">ROTATE YOUR PHONE<br/>VELVET TRIGGER PLAYS IN LANDSCAPE</div>
 
 <div id="title" class="overlay">
   <h1 class="logo">VELVET TRIGGER</h1>

@@ -40,3 +40,7 @@ Working title was "Project Redline" — rejected: Redline is heavily used.
   toward doors, like Hex & Hollowpoint got. Human door routing is unaffected.
 - Sprites are vector greybox; PixelLab pass is Phase 4.
 - No gamepad input yet (Phase 4).
+- Phone touch controls added 2026-11-29 (Kazuo's request): landscape-first
+  dual virtual sticks (left move, right aim + push-to-fire) and DASH /
+  FOCUS / KICK·E / THROW / R buttons, shown only on touch devices, with a
+  portrait rotate hint. Not yet verified on a real phone.
