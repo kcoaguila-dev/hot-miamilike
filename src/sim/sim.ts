@@ -82,6 +82,8 @@ export function createGame(mask: MaskId, seed = 1987, floorIndex = 0, carryScore
       laserTicks: 0, disarmed: false,
       slideX: 0, slideY: 0, slideTicks: 0,
       alertedByNoise: false,
+      lastSeenX: e.x, lastSeenY: e.y,
+      scanTicks: 0,
     })),
     projectiles: [],
     thrown: [],
@@ -178,6 +180,7 @@ function emitNoise(state: GameState, x: number, y: number, radius: number): void
       e.state = "alert";
       e.reactionTicks = Math.max(e.reactionTicks, 8);
       e.alertedByNoise = true;
+      e.lastSeenX = x; e.lastSeenY = y; // hunt the noise origin, not the player
     }
   }
 }
@@ -464,9 +467,67 @@ function handleInteract(state: GameState): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Flow field: BFS over a 32px grid from the player's cell, rebuilt every
+// tick from the current walls/doors/glass. Alert enemies without line of
+// sight descend this field instead of beelining into partitions — that is
+// what routes them through doorways on the zig-zag floors. Derived state
+// only: a pure function of GameState, never stored or snapshotted.
+// ---------------------------------------------------------------------------
+const FLOW_CELL = 32;
+interface FlowField { cols: number; rows: number; data: Int32Array }
+
+function buildFlowField(state: GameState): FlowField {
+  const cols = Math.ceil(state.worldW / FLOW_CELL);
+  const rows = Math.ceil(state.worldH / FLOW_CELL);
+  const data = new Int32Array(cols * rows).fill(-1);
+  const boxes = solidBoxes(state, false);
+  const passable = (cx: number, cy: number): boolean => {
+    const x = cx * FLOW_CELL + FLOW_CELL / 2;
+    const y = cy * FLOW_CELL + FLOW_CELL / 2;
+    for (const b of boxes) {
+      if (x > b.x - 13 && x < b.x + b.w + 13 && y > b.y - 13 && y < b.y + b.h + 13) return false;
+    }
+    return true;
+  };
+  let sx = Math.floor(state.player.x / FLOW_CELL);
+  let sy = Math.floor(state.player.y / FLOW_CELL);
+  if (!passable(sx, sy)) {
+    // Player hugging a wall: take the nearest passable cell as the source.
+    let found = false;
+    for (let r = 1; r <= 3 && !found; r++) {
+      for (let dx = -r; dx <= r && !found; dx++) {
+        for (let dy = -r; dy <= r && !found; dy++) {
+          const nx = sx + dx; const ny = sy + dy;
+          if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && passable(nx, ny)) { sx = nx; sy = ny; found = true; }
+        }
+      }
+    }
+    if (!found) return { cols, rows, data };
+  }
+  const queue: number[] = [sx + sy * cols];
+  data[sx + sy * cols] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const cur = queue[head]!;
+    const cx = cur % cols;
+    const cy = Math.floor(cur / cols);
+    const dv = data[cur]! + 1;
+    const neighbours = [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]];
+    for (const [nx, ny] of neighbours) {
+      if (nx! < 0 || ny! < 0 || nx! >= cols || ny! >= rows) continue;
+      const ni = nx! + ny! * cols;
+      if (data[ni] !== -1 || !passable(nx!, ny!)) continue;
+      data[ni] = dv;
+      queue.push(ni);
+    }
+  }
+  return { cols, rows, data };
+}
+
 function stepEnemies(state: GameState, scale: number): void {
   const p = state.player;
   const boxes = solidBoxes(state, false);
+  const flow = buildFlowField(state);
   for (const e of state.enemies) {
     if (e.state === "dead") continue;
     if (e.fireCooldown > 0) e.fireCooldown -= 1;
@@ -491,6 +552,7 @@ function stepEnemies(state: GameState, scale: number): void {
 
     const d = dist(e.x, e.y, p.x, p.y);
     const sees = !p.dead && d < SIGHT_RANGE && hasLineOfSight(state, e.x, e.y, p.x, p.y);
+    if (sees) { e.lastSeenX = p.x; e.lastSeenY = p.y; e.scanTicks = 0; }
 
     if (e.state === "patrol") {
       if (sees) { e.state = "alert"; e.reactionTicks = REACTION[e.kind]; continue; }
@@ -513,10 +575,23 @@ function stepEnemies(state: GameState, scale: number): void {
 
     // Alert.
     if (e.reactionTicks > 0) { e.reactionTicks -= 1; if (sees) e.aim = Math.atan2(p.y - e.y, p.x - e.x); continue; }
-    if (!sees && !e.alertedByNoise && e.kind !== "flanker") {
-      // Lost sight: move toward the player's last known position (current pos
-      // is the sim's knowledge model — acceptable for greybox AI).
-      moveToward(state, e, p.x, p.y, ENEMY_SPEED[e.kind] * 0.6 * scale, boxes);
+    if (!sees) {
+      e.laserTicks = 0; // a telegraph never survives losing sight
+      // No live sight: hunt the last-seen (or noise) position via the flow
+      // field, scan there briefly, then give up back to patrol. Enemies
+      // never path toward the player's live position without seeing it.
+      const huntSpeed = ENEMY_SPEED[e.kind] * (e.kind === "flanker" ? 0.85 : 0.65) * scale;
+      if (dist(e.x, e.y, e.lastSeenX, e.lastSeenY) > 16) {
+        e.aim = Math.atan2(e.lastSeenY - e.y, e.lastSeenX - e.x);
+        moveToward(state, e, e.lastSeenX, e.lastSeenY, huntSpeed, boxes, flow);
+      } else if (e.scanTicks < 70) {
+        e.scanTicks += 1;
+        e.aim += 0.045; // slow scan sweep
+      } else {
+        e.state = "patrol";
+        e.alertedByNoise = false;
+        e.scanTicks = 0;
+      }
       continue;
     }
     e.aim = Math.atan2(p.y - e.y, p.x - e.x);
@@ -531,17 +606,17 @@ function stepEnemies(state: GameState, scale: number): void {
 
     switch (e.kind) {
       case "rusher": {
-        moveToward(state, e, p.x, p.y, ENEMY_SPEED.rusher * scale, boxes);
+        moveToward(state, e, p.x, p.y, ENEMY_SPEED.rusher * scale, boxes, flow);
         break;
       }
       case "grunt": {
-        if (d > 250) moveToward(state, e, p.x, p.y, ENEMY_SPEED.grunt * scale, boxes);
-        else if (d < 150) moveToward(state, e, e.x - (p.x - e.x), e.y - (p.y - e.y), ENEMY_SPEED.grunt * 0.7 * scale, boxes);
+        if (d > 250) moveToward(state, e, p.x, p.y, ENEMY_SPEED.grunt * scale, boxes, flow);
+        else if (d < 150) moveToward(state, e, e.x - (p.x - e.x), e.y - (p.y - e.y), ENEMY_SPEED.grunt * 0.7 * scale, boxes, flow);
         if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 24);
         break;
       }
       case "shotgunner": {
-        if (d > 175) moveToward(state, e, p.x, p.y, ENEMY_SPEED.shotgunner * scale, boxes);
+        if (d > 175) moveToward(state, e, p.x, p.y, ENEMY_SPEED.shotgunner * scale, boxes, flow);
         if (sees && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 46);
         break;
       }
@@ -575,15 +650,15 @@ function stepEnemies(state: GameState, scale: number): void {
         const speed = ENEMY_SPEED.flanker * (camping ? 1.35 : 1) * scale;
         const sideX = camping ? p.x : p.x + Math.cos(e.aim + Math.PI / 2) * 120;
         const sideY = camping ? p.y : p.y + Math.sin(e.aim + Math.PI / 2) * 120;
-        moveToward(state, e, sideX, sideY, speed, boxes);
+        moveToward(state, e, sideX, sideY, speed, boxes, flow);
         if (sees && d < 300 && e.fireCooldown <= 0 && !e.disarmed) enemyShoot(state, e, 30);
         break;
       }
       case "bruiser": {
-        if (d > 190) moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * scale, boxes);
+        if (d > 190) moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * scale, boxes, flow);
         if (e.disarmed) {
           // Disarmed bruiser charges for melee.
-          moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * 1.5 * scale, boxes);
+          moveToward(state, e, p.x, p.y, ENEMY_SPEED.bruiser * 1.5 * scale, boxes, flow);
           if (d < e.r + p.r + 4) hurtPlayer(state);
         } else if (sees && e.fireCooldown <= 0) enemyShoot(state, e, 52);
         break;
@@ -592,10 +667,34 @@ function stepEnemies(state: GameState, scale: number): void {
   }
 }
 
-function moveToward(state: GameState, e: Enemy, tx: number, ty: number, speed: number, boxes: Aabb[]): void {
+function moveToward(state: GameState, e: Enemy, tx: number, ty: number, speed: number, boxes: Aabb[], flow?: FlowField): void {
   const d = dist(e.x, e.y, tx, ty);
   if (d < 4) return;
-  const a = Math.atan2(ty - e.y, tx - e.x);
+  let gx = tx;
+  let gy = ty;
+  // No line of sight to the target: descend the flow field toward the
+  // player's cell instead of sliding along the blocking wall.
+  if (flow && !hasLineOfSight(state, e.x, e.y, tx, ty)) {
+    const cx = Math.floor(e.x / FLOW_CELL);
+    const cy = Math.floor(e.y / FLOW_CELL);
+    const own = flow.data[cx + cy * flow.cols] ?? -1;
+    if (own > 0) {
+      let best = own;
+      let bx = -1;
+      let by = -1;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx; const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= flow.cols || ny >= flow.rows) continue;
+          const v = flow.data[nx + ny * flow.cols]!;
+          if (v >= 0 && v < best) { best = v; bx = nx; by = ny; }
+        }
+      }
+      if (bx >= 0) { gx = bx * FLOW_CELL + FLOW_CELL / 2; gy = by * FLOW_CELL + FLOW_CELL / 2; }
+    }
+  }
+  const a = Math.atan2(gy - e.y, gx - e.x);
   const res = moveCircle(e.x, e.y, e.r, Math.cos(a) * speed * TICK, Math.sin(a) * speed * TICK, boxes);
   e.x = clamp(res.x, e.r, state.worldW - e.r);
   e.y = clamp(res.y, e.r, state.worldH - e.r);

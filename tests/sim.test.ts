@@ -164,6 +164,9 @@ describe("doors, focus, marksman fairness", () => {
   it("marksman telegraphs with a laser for 0.35s before firing — never instant", () => {
     const s = createGame("viper", 1, 1);
     const m = s.enemies.find((en) => en.kind === "marksman")!;
+    // Same room with genuine LOS (the old setup sat behind the spine wall
+    // and only passed via wall-ejection of the teleported marksman).
+    s.player.x = 700; s.player.y = 120;
     m.x = s.player.x + 320; m.y = s.player.y; m.state = "alert"; m.reactionTicks = 0; m.fireCooldown = 0;
     let sawTelegraph = false;
     let fired = false;
@@ -178,6 +181,7 @@ describe("doors, focus, marksman fairness", () => {
     // and asserting no laserFire in the first 20 ticks.
     const s2 = createGame("viper", 1, 1);
     const m2 = s2.enemies.find((en) => en.kind === "marksman")!;
+    s2.player.x = 700; s2.player.y = 120;
     m2.x = s2.player.x + 320; m2.y = s2.player.y; m2.state = "alert"; m2.reactionTicks = 0; m2.fireCooldown = 0;
     let earlyFire = false;
     for (let i = 0; i < 20; i++) { step(s2, EMPTY_INPUT); if (s2.events.some((ev) => ev.type === "laserFire")) earlyFire = true; }

@@ -29,6 +29,7 @@
   .bar > div { height:100%; background:var(--neon); transition:width .08s linear; }
   .bar.combo > div { background:var(--gold); }
   #banner { position:fixed; top:64px; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:30px; letter-spacing:4px; color:var(--gold); text-shadow:0 0 18px rgba(255,209,102,.6); }
+  #prompt { position:fixed; bottom:12%; left:0; right:0; text-align:center; z-index:5; pointer-events:none; font-size:19px; letter-spacing:2px; color:var(--gold); text-shadow:0 1px 4px #000, 0 0 14px rgba(255,209,102,.35); }
   /* Touch controls — shown only on touch devices (body.touch), built for
      landscape: left stick moves, right stick aims + fires, buttons right. */
   #touch { display:none; }
@@ -67,6 +68,7 @@
   <div class="box" style="text-align:right"><span id="hud-weapon">FISTS</span><div class="bar"><div id="hud-focus" style="width:50%"></div></div><div style="font-size:11px;color:#9d94b0">REFLEX FOCUS</div></div>
 </div>
 <div id="banner"></div>
+<div id="prompt" class="hidden"></div>
 <div id="touch">
   <div class="stick" id="stick-move"><div class="knob"></div></div>
   <div class="stick" id="stick-aim"><div class="knob"></div></div>

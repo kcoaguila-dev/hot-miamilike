@@ -132,6 +132,36 @@ function updateHud(): void {
   const w = state.player.weapon;
   $("hud-weapon").textContent = w.kind === "fists" ? "FISTS" : `${w.kind.toUpperCase()} · ${w.ammo < 0 ? "∞" : w.ammo}`;
   ($("hud-focus") as HTMLElement).style.width = `${(state.player.focusMeter / state.player.focusMax) * 100}%`;
+  updatePrompt();
+}
+
+/** Context prompt mirroring the sim's interact priority (door kick >
+ *  execute > pickup) so the E key — and the touch KICK·E button — is
+ *  discoverable. Pure read of state; the sim stays the only decider. */
+function updatePrompt(): void {
+  const el = $("prompt");
+  if (!started || paused || state.phase !== "playing" || state.player.dead) { el.classList.add("hidden"); return; }
+  const p = state.player;
+  const key = document.body.classList.contains("touch") ? "[KICK·E]" : "[E]";
+  let text: string | null = null;
+  for (const d of state.doors) {
+    if (d.open) continue;
+    const nx = Math.max(d.x, Math.min(p.x, d.x + d.w));
+    const ny = Math.max(d.y, Math.min(p.y, d.y + d.h));
+    if (Math.hypot(p.x - nx, p.y - ny) < 56) { text = `${key} KICK DOOR`; break; }
+  }
+  if (!text) {
+    for (const e of state.enemies) {
+      if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key} EXECUTE`; break; }
+    }
+  }
+  if (!text) {
+    for (const fw of state.floorWeapons) {
+      if (Math.hypot(p.x - fw.x, p.y - fw.y) < 46) { text = `${key} TAKE ${fw.weapon.kind.toUpperCase()}`; break; }
+    }
+  }
+  if (text) { el.textContent = text; el.classList.remove("hidden"); }
+  else el.classList.add("hidden");
 }
 
 async function boot(): Promise<void> {

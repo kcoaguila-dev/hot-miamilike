@@ -9,7 +9,7 @@
 // Enemy archetypes read by SILHOUETTE, not jacket color (WP-13): shoulder
 // pads on the Bruiser, long barrel + visor on the Marksman, hood on the
 // Flanker, slim frame + bat on the Rusher.
-import { Application, ColorMatrixFilter, Container, Graphics } from "pixi.js";
+import { Application, ColorMatrixFilter, Container, Graphics, Text } from "pixi.js";
 import type { GameState } from "../sim/types.js";
 import { LAYER_FILTERS, PALETTES } from "./layers.js";
 
@@ -37,6 +37,10 @@ export class Renderer {
   private g3 = new Graphics();
   decals: Decal[] = [];
   private ghosts: Ghost[] = [];
+  private labels: Text[] = [];
+  private labelSig = "";
+  private prevHp = new Map<number, number>();
+  private flashTicks = new Map<number, number>();
   camX = 0; camY = 0;
   shake = 0;
   shakeIntensity = 1;
@@ -52,6 +56,29 @@ export class Renderer {
     this.layer2.addChild(this.g2);
     this.layer3.addChild(this.g3);
     this.app.stage.addChild(this.layer1, this.layer2, this.layer3);
+  }
+
+  /** Pickup name labels, pooled Pixi Text in the unfiltered signal layer.
+   *  Rebuilt only when the floor-weapon set changes. */
+  private syncLabels(state: GameState, ox: number, oy: number): void {
+    const sig = state.floorWeapons.map((fw) => `${fw.id}:${fw.weapon.kind}`).join(",");
+    if (sig !== this.labelSig) {
+      this.labelSig = sig;
+      for (const t of this.labels) { this.layer3.removeChild(t); t.destroy(); }
+      this.labels = state.floorWeapons.map((fw) => {
+        const t = new Text({
+          text: fw.weapon.kind.toUpperCase(),
+          style: { fontFamily: "system-ui, sans-serif", fontSize: 11, fontWeight: "bold", fill: 0xffd166, stroke: { color: 0x0d0b14, width: 3 } },
+        });
+        t.anchor.set(0.5, 1);
+        this.layer3.addChild(t);
+        return t;
+      });
+    }
+    state.floorWeapons.forEach((fw, i) => {
+      const t = this.labels[i];
+      if (t) { t.x = ox + fw.x; t.y = oy + fw.y - 18; }
+    });
   }
 
   onEvents(state: GameState): void {
@@ -136,12 +163,16 @@ export class Renderer {
       g2.circle(ox + e.x, oy + e.y, e.r).fill({ color: 0x232028, alpha: 0.92 });
       g2.circle(ox + e.x, oy + e.y, e.r * 0.55).fill({ color: 0x333039, alpha: 0.6 });
     }
-    // Floor weapons / thrown weapons (props).
+    // Floor weapons / thrown weapons (props). Pickups must READ as pickups
+    // (playtest finding: they looked like decoration) — a pulsing gold ring
+    // in the signal layer plus a name label, synced below.
     for (const fw of state.floorWeapons) {
       const melee = fw.weapon.kind === "bat" || fw.weapon.kind === "knife" || fw.weapon.kind === "fists";
       g2.rect(ox + fw.x - 9, oy + fw.y - 3, 18, 6).fill(melee ? 0xb08968 : 0x9aa3b2);
-      g2.circle(ox + fw.x, oy + fw.y, 13).stroke({ width: 1, color: 0xffffff, alpha: 0.25 });
+      const pulse = 13 + Math.sin(state.tick * 0.09) * 2.5;
+      this.g3.circle(ox + fw.x, oy + fw.y, pulse).stroke({ width: 2, color: 0xffd166, alpha: 0.85 });
     }
+    this.syncLabels(state, ox, oy);
     for (const t of state.thrown) g2.rect(ox + t.x - 8, oy + t.y - 3, 16, 6).fill(0xd8cfc0);
 
     // Enemies — silhouette-first (WP-13).
@@ -178,6 +209,16 @@ export class Renderer {
         g2.circle(ex, ey, e.r).fill(col);
       }
       g2.circle(ex, ey, e.r).stroke({ width: 2, color: 0x0d0b14, alpha: 0.6 });
+      // Hit flash: a white blink the tick an enemy loses HP (Bruiser chips
+      // were previously invisible in the greybox).
+      const prevHp = this.prevHp.get(e.id);
+      if (prevHp !== undefined && e.hp < prevHp) this.flashTicks.set(e.id, 3);
+      this.prevHp.set(e.id, e.hp);
+      const fl = this.flashTicks.get(e.id) ?? 0;
+      if (fl > 0) {
+        this.g3.circle(ex, ey, e.r).fill({ color: 0xffffff, alpha: 0.55 });
+        this.flashTicks.set(e.id, fl - 1);
+      }
       // Weapon silhouette: length/thickness IS the archetype tell.
       const gunLen = e.kind === "marksman" ? e.r + 26 : e.kind === "shotgunner" ? e.r + 14 : e.kind === "rusher" ? e.r + 12 : e.r + 10;
       const gunW = e.kind === "shotgunner" || e.kind === "bruiser" ? 6 : e.kind === "rusher" ? 5 : 4;
@@ -247,11 +288,16 @@ export class Renderer {
     // Focus ring + dash i-frame ring (signal, not decoration).
     if (!p.dead && state.focusActive) fx.circle(ox + p.x, oy + p.y, p.r + 9).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.6 });
     if (!p.dead && p.iframes > 0 && p.dashTicks <= 0) fx.circle(ox + p.x, oy + p.y, p.r + 5).stroke({ width: 1.5, color: 0x00e5ff, alpha: 0.5 });
-    // Projectiles: neon with halo + high-contrast outline (WP-13 peripheral test).
+    // Projectiles: tracer streak + neon head with halo (playtest finding:
+    // bare 3.5px dots were unreadable at speed — enemy fire must be seen).
     for (const pr of state.projectiles) {
       const col = pr.kind === "laser" ? 0xff2d78 : pr.friendly ? 0x00e5ff : 0xffb020;
-      fx.circle(ox + pr.x, oy + pr.y, pr.kind === "laser" ? 4.5 : 3.5).fill(col);
-      fx.circle(ox + pr.x, oy + pr.y, pr.kind === "laser" ? 4.5 : 3.5).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
+      const r = pr.kind === "laser" ? 4.5 : pr.friendly ? 3.5 : 4.3;
+      fx.moveTo(ox + pr.x - pr.vx * 0.016, oy + pr.y - pr.vy * 0.016)
+        .lineTo(ox + pr.x, oy + pr.y)
+        .stroke({ width: 2.5, color: col, alpha: 0.7 });
+      fx.circle(ox + pr.x, oy + pr.y, r).fill(col);
+      fx.circle(ox + pr.x, oy + pr.y, r).stroke({ width: 1, color: 0xffffff, alpha: 0.85 });
       fx.circle(ox + pr.x, oy + pr.y, 8).fill({ color: col, alpha: 0.22 });
     }
     // Aim reticle.

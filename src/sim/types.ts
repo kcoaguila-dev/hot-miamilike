@@ -65,6 +65,11 @@ export interface Enemy {
   disarmed: boolean;
   slideX: number; slideY: number; slideTicks: number;
   alertedByNoise: boolean;
+  /** Last position this enemy actually saw (or heard) the player. Alert
+   *  enemies hunt this point — never the player's live position. */
+  lastSeenX: number; lastSeenY: number;
+  /** Ticks spent scanning at the last-seen point before giving up. */
+  scanTicks: number;
 }
 
 export interface Projectile {
