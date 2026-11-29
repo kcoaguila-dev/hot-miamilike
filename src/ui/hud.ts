@@ -64,17 +64,19 @@ export class Hud {
       return;
     }
     const p = state.player;
-    const key = document.body.classList.contains("touch") ? "[KICK·E]" : `[${codeLabel(ctx.interactCode)}]`;
+    // On touch there are no keys: the prompt names the ACTION only (the
+    // KICK button is on screen); on keyboard it names the bound key.
+    const key = document.body.classList.contains("touch") ? "" : `[${codeLabel(ctx.interactCode)}] `;
     let text: string | null = null;
     for (const d of state.doors) {
       if (d.open) continue;
       const nx = Math.max(d.x, Math.min(p.x, d.x + d.w));
       const ny = Math.max(d.y, Math.min(p.y, d.y + d.h));
-      if (Math.hypot(p.x - nx, p.y - ny) < 56) { text = `${key} KICK DOOR`; break; }
+      if (Math.hypot(p.x - nx, p.y - ny) < 56) { text = `${key}KICK DOOR`; break; }
     }
     if (!text) {
       for (const e of state.enemies) {
-        if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key} EXECUTE`; break; }
+        if (e.state === "stunned" && Math.hypot(p.x - e.x, p.y - e.y) < 52) { text = `${key}EXECUTE`; break; }
       }
     }
     // Co-op rescue outranks everything: a downed partner is the loudest fact.
@@ -89,7 +91,7 @@ export class Hud {
     }
     if (!text) {
       for (const fw of state.floorWeapons) {
-        if (Math.hypot(p.x - fw.x, p.y - fw.y) < 46) { text = `${key} TAKE ${fw.weapon.kind.toUpperCase()}`; break; }
+        if (Math.hypot(p.x - fw.x, p.y - fw.y) < 46) { text = `${key}TAKE ${fw.weapon.kind.toUpperCase()}`; break; }
       }
     }
     if (text) { el.textContent = text; el.classList.remove("hidden"); }

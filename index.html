@@ -54,6 +54,24 @@
   #btn-interact { right:88px; bottom:158px; }
   #btn-throw { right:24px; bottom:158px; }
   #btn-restart { right:158px; bottom:192px; width:46px; height:46px; }
+  /* Compact mode (small screens / heavy downscale): everything readable
+     and thumb-reachable. Toggled from fitStage by scale. */
+  body.compact #hud { font-size:19px; padding:12px 18px; }
+  body.compact #hud .box { padding:9px 14px; }
+  body.compact #banner { font-size:38px; }
+  body.compact #prompt { font-size:25px; bottom:15%; }
+  body.compact .stick { width:148px; height:148px; bottom:24px; }
+  body.compact .stick .knob { width:64px; height:64px; margin:-32px 0 0 -32px; }
+  body.compact #stick-move { left:24px; }
+  body.compact #stick-aim { right:24px; }
+  body.compact .tbtn { width:68px; height:68px; font-size:12px; }
+  body.compact #btn-dash { right:196px; bottom:44px; }
+  body.compact #btn-focus { right:196px; bottom:128px; }
+  body.compact #btn-interact { right:104px; bottom:190px; }
+  body.compact #btn-throw { right:24px; bottom:190px; }
+  body.compact #btn-restart { right:288px; bottom:44px; width:60px; height:60px; font-size:9px; }
+  #fs-btn { display:none; }
+  body.touch #fs-btn { display:inline-block; }
   #rotate { display:none; }
   @media (orientation: portrait) {
     body.touch #rotate { display:flex; position:absolute; inset:0; z-index:30; background:rgba(5,5,16,.88); color:var(--cyan); align-items:center; justify-content:center; text-align:center; font-size:20px; letter-spacing:3px; padding:24px; }
@@ -82,9 +100,9 @@
   <div class="stick" id="stick-aim"><div class="knob"></div></div>
   <button class="tbtn" id="btn-dash">DASH</button>
   <button class="tbtn" id="btn-focus">FOCUS</button>
-  <button class="tbtn" id="btn-interact">KICK·E</button>
+  <button class="tbtn" id="btn-interact">KICK</button>
   <button class="tbtn" id="btn-throw">THROW</button>
-  <button class="tbtn" id="btn-restart">R</button>
+  <button class="tbtn" id="btn-restart">RESTART</button>
 </div>
 <div id="rotate">ROTATE YOUR PHONE<br/>VELVET TRIGGER PLAYS IN LANDSCAPE</div>
 
@@ -96,6 +114,7 @@
   <button class="big" id="start">START CONTRACT</button>
   <button class="big" id="endless-start" style="background:#241a30;border-color:#6e2438;margin-left:10px">ENDLESS REMIX</button>
   <button class="big" id="title-settings" style="background:#241a30;border-color:#6e2438;margin-left:10px">SETTINGS</button>
+  <button class="big" id="fs-btn" style="background:#241a30;border-color:#6e2438;margin-left:10px">FULLSCREEN</button>
   <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="display:block;margin:12px auto 0;width:280px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:7px 10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
   <div class="controls">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>

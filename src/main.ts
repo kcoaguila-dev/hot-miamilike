@@ -496,6 +496,15 @@ async function boot(): Promise<void> {
   const fitStage = () => {
     const s = Math.min(window.innerWidth / 1280, window.innerHeight / 800) * 0.97;
     stage.style.transform = `scale(${Math.max(0.15, s)})`;
+    // Phones downscale the stage hard; compact mode grows HUD type and
+    // touch controls in stage units so they stay readable/thumb-sized.
+    document.body.classList.toggle("compact", s < 0.8);
+  };
+  $("fs-btn").onclick = () => {
+    const el = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+    void el.requestFullscreen?.().catch(() => undefined);
+    const orient = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+    void orient.lock?.("landscape").catch(() => undefined);
   };
   window.addEventListener("resize", fitStage);
   fitStage();
