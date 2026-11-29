@@ -80,6 +80,11 @@ export class PadManager {
     this.p2Index = p2;
   }
 
+  /** The browser-reported id of the pad in a slot (settings readout). */
+  padId(slot: "p1" | "p2"): string | null {
+    return this.pad(slot)?.id ?? null;
+  }
+
   pad(slot: "p1" | "p2"): Gamepad | null {
     if (typeof navigator === "undefined" || !navigator.getGamepads) return null;
     const idx = slot === "p1" ? this.p1Index : this.p2Index;

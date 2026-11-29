@@ -302,6 +302,35 @@ function showBanner(text: string): void {
   bannerTimer = 150;
 }
 
+$("title-settings").onclick = () => {
+  wireTitleSettings();
+  wirePauseSettings();
+  syncSettingsUi();
+  $("pause").classList.remove("hidden");
+};
+
+/** Live gamepad readout in the settings panel: which pad holds which
+ *  slot, and the name+index of the last button pressed. This is the
+ *  diagnostic for "my button does nothing" reports — it shows exactly
+ *  what the browser reports for the physical pad. */
+function updatePadStatus(): void {
+  const panel = $("pause");
+  if (panel.classList.contains("hidden")) return;
+  padManager.refresh();
+  const short = (id: string | null) => (id ? (id.length > 42 ? id.slice(0, 42) + "…" : id) : "—");
+  const status = $("vt-pad-status");
+  const p1 = padManager.padId("p1");
+  const p2 = padManager.padId("p2");
+  const text = `P1 pad: ${short(p1)} · P2 pad: ${short(p2)}`;
+  if (status.textContent !== text) status.textContent = text;
+  if (!padListeningBtn) {
+    const hit = pollAnyPadButton();
+    if (hit !== null) {
+      $("vt-pad-last").textContent = `Last button pressed: ${buttonLabel(hit)} (button ${hit})`;
+    }
+  }
+}
+
 $("start").onclick = () => {
   endlessRun = null;
   audio.init();
@@ -484,6 +513,7 @@ async function boot(): Promise<void> {
     let dt = (now - last) / 1000;
     last = now;
     if (dt > 0.25) dt = 0.25;
+    updatePadStatus();
     if (bannerTimer > 0 && --bannerTimer === 0) $("banner").textContent = "";
 
     if (started && !paused) {

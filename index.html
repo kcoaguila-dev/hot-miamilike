@@ -95,12 +95,14 @@
   <div class="masks" id="masks"></div>
   <button class="big" id="start">START CONTRACT</button>
   <button class="big" id="endless-start" style="background:#241a30;border-color:#6e2438;margin-left:10px">ENDLESS REMIX</button>
+  <button class="big" id="title-settings" style="background:#241a30;border-color:#6e2438;margin-left:10px">SETTINGS</button>
   <input id="endless-seed" placeholder="ENDLESS SEED (EMPTY = RANDOM)" style="display:block;margin:12px auto 0;width:280px;background:#14101d;border:1px solid #6e2438;color:#f2ead8;padding:7px 10px;font:inherit;font-size:12px;letter-spacing:1px;text-align:center">
   <div class="controls">
     <b>WASD</b> move · <b>Mouse</b> aim · <b>LMB</b> fire / swing · <b>RMB</b> throw weapon (stun / disarm)<br/>
     <b>2P LOCAL CO-OP</b> — press <b>J</b> or any gamepad button to drop in. P2: <b>Arrows</b> + <b>,</b> fire · <b>.</b> dash · <b>/</b> throw · <b>M</b> interact · <b>N</b> focus, or a gamepad (twin-stick, RT fire). Downed partners bleed out in 10s — stand close to revive.<br/>
     <b>Space</b> Phase Dash (i-frames, resets on melee kill) · <b>Shift</b> Reflex Focus (slow-mo, refills on kills)<br/>
-    <b>E</b> Door Kick / Execute / Pick up · <b>R</b> instant restart · <b>Esc</b> pause
+    <b>E</b> Door Kick / Execute / Pick up · <b>R</b> instant restart · <b>Esc</b> pause<br/>
+    <b>GAMEPAD</b> — left stick move · right stick aim · <b>R2</b> fire · <b>Cross</b> kick / execute / pick up · <b>Circle</b> dash · <b>Square</b> throw · <b>L2</b> focus · <b>Options</b> pause. Every key and pad button is remappable in <b>SETTINGS</b>.
   </div>
   <div class="settings">
     <label>Screen shake <input type="range" id="set-shake" min="0" max="100" value="80"></label>
@@ -121,6 +123,8 @@
     <div class="vt-row"><label for="vt-music">Music</label><span><input type="range" id="vt-music" min="0" max="100"><span class="vt-value" id="vt-music-val">50%</span></span></div>
     <div class="vt-row"><label for="vt-sfx">SFX</label><span><input type="range" id="vt-sfx" min="0" max="100"><span class="vt-value" id="vt-sfx-val">80%</span></span></div>
     <h3 class="vt-section">GAMEPAD — BOTH PLAYERS</h3>
+    <div class="vt-note" id="vt-pad-status">P1 pad: — · P2 pad: —</div>
+    <div class="vt-note" id="vt-pad-last">Press any pad button — it shows up here, so you can see exactly what your controller reports.</div>
     <div id="vt-pad-binds"></div>
     <div class="vt-row"><label for="vt-deadzone">Stick deadzone</label><span><input type="range" id="vt-deadzone" min="5" max="40"><span class="vt-value" id="vt-deadzone-val">18%</span></span></div>
     <div class="vt-note">Click a slot, then press the gamepad button you want. R1 always fires and L1 always dashes as shoulder mirrors. Button names use PlayStation labels — Xbox A/B/X/Y sit at the same positions as Cross/Circle/Square/Triangle.</div>
